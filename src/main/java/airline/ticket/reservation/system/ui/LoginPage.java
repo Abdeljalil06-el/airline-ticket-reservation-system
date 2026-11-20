@@ -1,4 +1,4 @@
-package airline.ticket.reservation.system;
+package airline.ticket.reservation.system.ui;
 
 import javax.swing.*;     
 import java.awt.Color;

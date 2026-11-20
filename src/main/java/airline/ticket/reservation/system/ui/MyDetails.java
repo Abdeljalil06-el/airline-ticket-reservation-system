@@ -1,4 +1,4 @@
-package airline.ticket.reservation.system;
+package airline.ticket.reservation.system.ui;
 
 import com.toedter.calendar.JDateChooser;
 

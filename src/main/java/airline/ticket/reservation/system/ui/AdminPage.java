@@ -1,4 +1,4 @@
-package airline.ticket.reservation.system;
+package airline.ticket.reservation.system.ui;
 
 import com.formdev.flatlaf.FlatIntelliJLaf;
 import javax.swing.*;

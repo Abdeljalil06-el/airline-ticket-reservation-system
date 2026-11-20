@@ -1,6 +1,5 @@
-package airline.ticket.reservation.system;
+package airline.ticket.reservation.system.ui;
 
-import airline.ticket.reservation.system.LoginPage;
 import com.formdev.flatlaf.FlatDarkLaf;
 import com.formdev.flatlaf.FlatLightLaf;
 import com.toedter.calendar.JDateChooser;

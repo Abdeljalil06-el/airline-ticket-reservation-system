@@ -20,3 +20,14 @@ New folder/
 
 # Log files
 *.log
+# Maven
+target/
+
+# Jar files that used to be copied by hand (now managed by Maven)
+lib/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+

@@ -1,4 +1,4 @@
-package airline.ticket.reservation.system;
+package airline.ticket.reservation.system.pricing;
 
 import java.io.BufferedReader;
 import java.io.FileReader;

@@ -1,4 +1,6 @@
-package airline.ticket.reservation.system;
+package airline.ticket.reservation.system.ui;
+
+import airline.ticket.reservation.system.pricing.HolidaySeasonManager;
 
 import java.awt.BorderLayout;
 import java.awt.Color;
