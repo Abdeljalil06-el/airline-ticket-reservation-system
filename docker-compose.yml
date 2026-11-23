@@ -1,0 +1,28 @@
+# Local development database for the Airline Ticket Reservation System.
+#
+#   docker compose up -d      # start MySQL with the schema and demo data
+#   docker compose down -v    # stop it and delete the data
+#
+# The desktop (Swing) application itself runs on the host because it needs a
+# screen. Its default connection settings (localhost:3306/horizon, user root,
+# empty password) match this service, so no extra configuration is needed.
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: horizon-mysql
+    environment:
+      MYSQL_DATABASE: horizon
+      MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+    ports:
+      - "127.0.0.1:3306:3306"   # only reachable from this machine
+    volumes:
+      - ./sql/horizon.sql:/docker-entrypoint-initdb.d/01-horizon.sql:ro
+      - horizon-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  horizon-data:

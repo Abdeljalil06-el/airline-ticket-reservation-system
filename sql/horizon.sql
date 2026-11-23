@@ -1,150 +1,105 @@
--- phpMyAdmin SQL Dump
--- version 5.2.1
--- https://www.phpmyadmin.net/
+-- ---------------------------------------------------------------------------
+-- Airline Ticket Reservation System - database schema and demo data
 --
--- Host: 127.0.0.1
--- Generation Time: Apr 12, 2025 at 05:59 PM
--- Server version: 10.4.32-MariaDB
--- PHP Version: 8.2.12
+-- Works with MySQL 8 / MariaDB (XAMPP) and with the docker-compose MySQL
+-- service (this file is mounted as an init script).
+--
+-- The previous dump did not match the code: column names differed
+-- (`Flight Name` vs Flight_Name, `User Name` vs UserName, ...) and the
+-- `bookings` and `employee_login` tables used by the application were missing.
+-- Table names are lower case so the script also works on Linux, where MySQL
+-- table names are case-sensitive.
+-- ---------------------------------------------------------------------------
 
-SET SQL_MODE = "NO_AUTO_VALUE_ON_ZERO";
-START TRANSACTION;
-SET time_zone = "+00:00";
+CREATE DATABASE IF NOT EXISTS horizon CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
+USE horizon;
 
+DROP TABLE IF EXISTS bookings;
+DROP TABLE IF EXISTS flight_details;
+DROP TABLE IF EXISTS user_details;
+DROP TABLE IF EXISTS employee_login;
 
-/*!40101 SET @OLD_CHARACTER_SET_CLIENT=@@CHARACTER_SET_CLIENT */;
-/*!40101 SET @OLD_CHARACTER_SET_RESULTS=@@CHARACTER_SET_RESULTS */;
-/*!40101 SET @OLD_COLLATION_CONNECTION=@@COLLATION_CONNECTION */;
-/*!40101 SET NAMES utf8mb4 */;
+CREATE TABLE flight_details (
+  Flight_ID           INT          NOT NULL AUTO_INCREMENT,
+  Flight_Name         VARCHAR(100) NOT NULL,
+  Source              VARCHAR(50)  NOT NULL,
+  Destination         VARCHAR(50)  NOT NULL,
+  Class               VARCHAR(30)  NOT NULL,
+  `Date`              DATE         NOT NULL,
+  Departure_Time      TIME         NOT NULL,
+  Arrival_Time        TIME         NOT NULL,
+  Arrival_Date        DATE         NOT NULL,
+  No_of_Stops         INT          NOT NULL DEFAULT 0,
+  Transitional_Point  VARCHAR(50)  NOT NULL DEFAULT '',
+  Baggage_Policy      VARCHAR(20)  NOT NULL,
+  Refundability       VARCHAR(10)  NOT NULL,
+  Price               INT          NOT NULL,
+  Journey_Time        DOUBLE       NOT NULL,
+  Source_Country      VARCHAR(30)  NOT NULL,
+  Destination_Country VARCHAR(30)  NOT NULL,
+  `Journey_Time(txt)` VARCHAR(30)  NOT NULL,
+  Flight_Model        VARCHAR(50)  NOT NULL,
+  DepartAirportName   VARCHAR(80)  NOT NULL,
+  DepartTerminal      INT          NOT NULL,
+  ArrivalAirportName  VARCHAR(80)  NOT NULL,
+  ArrivalTerminal     INT          NOT NULL,
+  PRIMARY KEY (Flight_ID)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
---
--- Database: `horizon`
---
+CREATE TABLE user_details (
+  UserName    VARCHAR(30) NOT NULL,
+  FirstName   VARCHAR(30) NOT NULL,
+  LastName    VARCHAR(30) NOT NULL,
+  Gender      VARCHAR(10) NOT NULL,
+  DateOfBirth DATE        NOT NULL,
+  Country     VARCHAR(40) NOT NULL,
+  ContactNo   VARCHAR(15) NOT NULL,
+  PassportNo  VARCHAR(20) NOT NULL,
+  Password    TEXT        NOT NULL,
+  PRIMARY KEY (UserName),
+  UNIQUE KEY uk_passport (PassportNo)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- --------------------------------------------------------
+CREATE TABLE employee_login (
+  Emp_ID   VARCHAR(20) NOT NULL,
+  Password TEXT        NOT NULL,
+  PRIMARY KEY (Emp_ID)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
---
--- Table structure for table `flight_details`
---
+-- Booking_ID is new: cancelling a booking used to delete every booking of the
+-- user on the same flight, because rows had no identifier.
+CREATE TABLE bookings (
+  Booking_ID    INT           NOT NULL AUTO_INCREMENT,
+  Username      VARCHAR(40)   NOT NULL,
+  Flight_ID     INT           NOT NULL,
+  No_of_tickets INT           NOT NULL,
+  Total_price   DECIMAL(12,2) NOT NULL,
+  Date_Time     TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (Booking_ID),
+  KEY idx_bookings_user (Username),
+  CONSTRAINT fk_bookings_flight FOREIGN KEY (Flight_ID)
+    REFERENCES flight_details (Flight_ID) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE TABLE `flight_details` (
-  `Flight_ID` int(12) NOT NULL,
-  `Flight Name` varchar(50) NOT NULL,
-  `Source` varchar(50) NOT NULL,
-  `Destination` varchar(50) NOT NULL,
-  `Class` varchar(50) NOT NULL,
-  `Date` date NOT NULL,
-  `Departure_Time` time(6) NOT NULL DEFAULT '09:10:00.000000',
-  `Arrival_Time` time(6) NOT NULL,
-  `Arrival Date` date NOT NULL,
-  `No_of_Stops` int(11) NOT NULL,
-  `Transitional Point` varchar(50) NOT NULL,
-  `Baggage Policy` varchar(10) NOT NULL,
-  `Refundability` varchar(10) NOT NULL,
-  `Price` int(11) NOT NULL,
-  `Journey_Time` float NOT NULL,
-  `S_Country` varchar(12) NOT NULL,
-  `D_Country` varchar(12) NOT NULL,
-  `Journey_Time(txt)` varchar(20) NOT NULL,
-  `Flight Model` varchar(50) NOT NULL,
-  `DepartAirportName` varchar(50) NOT NULL,
-  `DepartTerminal` int(12) NOT NULL,
-  `ArrivalAirportName` varchar(50) NOT NULL,
-  `ArrivalTerminal` int(12) NOT NULL
-) ENGINE=InnoDB DEFAULT CHARSET=latin1 COLLATE=latin1_general_cs;
+-- ---------------------------------------------------------------------------
+-- Demo data. Flight dates are relative to the day the script runs, so the
+-- search screen (which only allows the next two months) always finds flights.
+-- ---------------------------------------------------------------------------
 
---
--- Dumping data for table `flight_details`
---
+INSERT INTO employee_login (Emp_ID, Password) VALUES ('1001', 'admin123');
 
-INSERT INTO `flight_details` (`Flight_ID`, `Flight Name`, `Source`, `Destination`, `Class`, `Date`, `Departure_Time`, `Arrival_Time`, `Arrival Date`, `No_of_Stops`, `Transitional Point`, `Baggage Policy`, `Refundability`, `Price`, `Journey_Time`, `S_Country`, `D_Country`, `Journey_Time(txt)`, `Flight Model`, `DepartAirportName`, `DepartTerminal`, `ArrivalAirportName`, `ArrivalTerminal`) VALUES
-(1214, 'Biman Bangladesh Airlines\r\n(Boeing 737-800)', 'Dhaka', 'Chittagong', 'Economy Class', '2025-04-25', '02:30:00.000000', '00:00:03.000000', '2025-04-25', 0, '', '10 Kg', 'No', 15000, 0, '', '', '', '', '', 0, '', 0),
-(1219, 'Biman Bangladesh Airlines', 'Dhaka', 'Sylhet', 'Economy Class', '2025-04-18', '19:30:00.000000', '20:30:00.000000', '2025-04-18', 0, '', '10 Kg', 'No', 17000, 1, 'Bangladesh', 'Banglasesh', '01 hour 00 minute', 'Aircraft : DHC8 Dash 8', 'Hazrat Shahjalal International Airport', 4, 'Cox\'s Bazar Airport', 1),
-(1220, 'Biman Bangladesh Airlines\r\n', 'Dhaka', 'Sylhet', 'Economy Class', '2025-01-01', '04:30:00.000000', '05:30:00.000000', '2025-01-01', 1, '', '10 Kg', 'No', 16000, 1, '', '', '', '', '', 0, '', 0),
-(1221, 'Biman Bangladesh Airlines\r\n', 'Dhaka', 'Sylhet', 'Economy Class', '2025-01-01', '10:30:00.000000', '11:45:00.000000', '2025-01-01', 1, '', '10 Kg', 'Yes', 19000, 1.15, '', '', '', '', '', 0, '', 0),
-(1225, 'Biman Bangladesh Airlines', 'Dhaka', 'Sylhet', 'Economy Class', '2025-01-01', '02:30:00.000000', '03:40:00.000000', '2025-01-01', 1, '', '10 Kg', 'No', 18500, 1.1, '', '', '', '', '', 0, '', 0);
+INSERT INTO user_details (UserName, FirstName, LastName, Gender, DateOfBirth, Country, ContactNo, PassportNo, Password) VALUES
+('demo',  'Demo',  'User',   'Male',   '1999-01-15', 'Bangladesh', '01712345678', 'AB123456', 'demo123'),
+('rahma', 'Rahma', 'Khatun', 'Female', '1995-06-02', 'Bangladesh', '01898765432', 'BD765432', 'rahma123');
 
--- --------------------------------------------------------
-
---
--- Table structure for table `login_details`
---
-
-CREATE TABLE `login_details` (
-  `AccountNo` varchar(12) NOT NULL,
-  `Username` varchar(30) NOT NULL,
-  `Password` varchar(12) NOT NULL
-) ENGINE=InnoDB DEFAULT CHARSET=latin1 COLLATE=latin1_general_cs;
-
---
--- Dumping data for table `login_details`
---
-
-INSERT INTO `login_details` (`AccountNo`, `Username`, `Password`) VALUES
-('1', 'Samsul', '1234567');
-
--- --------------------------------------------------------
-
---
--- Table structure for table `user_details`
---
-
-CREATE TABLE `user_details` (
-  `User Name` varchar(12) NOT NULL,
-  `First Name` varchar(12) NOT NULL,
-  `Last Name` varchar(12) NOT NULL,
-  `Gender` varchar(12) NOT NULL,
-  `Date of Birth` date NOT NULL,
-  `Country` varchar(20) NOT NULL,
-  `Contact No` varchar(11) NOT NULL,
-  `Passport No` text NOT NULL,
-  `Password` text NOT NULL
-) ENGINE=InnoDB DEFAULT CHARSET=latin1 COLLATE=latin1_general_cs;
-
---
--- Dumping data for table `user_details`
---
-
-INSERT INTO `user_details` (`User Name`, `First Name`, `Last Name`, `Gender`, `Date of Birth`, `Country`, `Contact No`, `Passport No`, `Password`) VALUES
-('Sam17', 'Samsul', 'Arifin', 'Male', '2001-11-01', 'Bangladesh', '1683703530', '64hiu39845', '12345'),
-('sa', 'a', 's', 'Male', '2005-04-06', 'Australia', '11111111111', '1111111', 'aaaaaa');
-
---
--- Indexes for dumped tables
---
-
---
--- Indexes for table `flight_details`
---
-ALTER TABLE `flight_details`
-  ADD PRIMARY KEY (`Flight_ID`);
-
---
--- Indexes for table `login_details`
---
-ALTER TABLE `login_details`
-  ADD PRIMARY KEY (`AccountNo`),
-  ADD UNIQUE KEY `AccountNo` (`AccountNo`),
-  ADD UNIQUE KEY `Username` (`Username`);
-
---
--- Indexes for table `user_details`
---
-ALTER TABLE `user_details`
-  ADD PRIMARY KEY (`User Name`),
-  ADD UNIQUE KEY `Passport No` (`Passport No`) USING HASH;
-
---
--- AUTO_INCREMENT for dumped tables
---
-
---
--- AUTO_INCREMENT for table `flight_details`
---
-ALTER TABLE `flight_details`
-  MODIFY `Flight_ID` int(12) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=1230;
-COMMIT;
-
-/*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;
-/*!40101 SET CHARACTER_SET_RESULTS=@OLD_CHARACTER_SET_RESULTS */;
-/*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
+INSERT INTO flight_details (Flight_Name, Source, Destination, Class, `Date`, Departure_Time, Arrival_Time, Arrival_Date, No_of_Stops, Transitional_Point, Baggage_Policy, Refundability, Price, Journey_Time, Source_Country, Destination_Country, `Journey_Time(txt)`, Flight_Model, DepartAirportName, DepartTerminal, ArrivalAirportName, ArrivalTerminal) VALUES
+('Biman Bangladesh Airlines', 'Dhaka', 'Sylhet', 'Economy Class', CURDATE() + INTERVAL 7 DAY, '07:30:00', '08:30:00', CURDATE() + INTERVAL 7 DAY, 0, '', '20 Kg', 'Yes', 5200, 1.0,  'Bangladesh', 'Bangladesh', '01 hour 00 minute', 'Boeing 737-800',  'Hazrat Shahjalal International Airport', 2, 'Osmani International Airport', 1),
+('US-Bangla Airlines',        'Dhaka', 'Sylhet', 'Economy Class', CURDATE() + INTERVAL 7 DAY, '10:15:00', '11:10:00', CURDATE() + INTERVAL 7 DAY, 0, '', '20 Kg', 'No',  4500, 0.92, 'Bangladesh', 'Bangladesh', '00 hour 55 minute', 'ATR 72-600',      'Hazrat Shahjalal International Airport', 2, 'Osmani International Airport', 1),
+('NOVOAIR',                   'Dhaka', 'Sylhet', 'Economy Class', CURDATE() + INTERVAL 7 DAY, '13:45:00', '16:00:00', CURDATE() + INTERVAL 7 DAY, 1, 'Chattogram', '15 Kg', 'No', 3900, 2.25, 'Bangladesh', 'Bangladesh', '02 hour 15 minute', 'ATR 72-500', 'Hazrat Shahjalal International Airport', 2, 'Osmani International Airport', 1),
+('Air Astra',                 'Dhaka', 'Sylhet', 'Economy Class', CURDATE() + INTERVAL 7 DAY, '19:30:00', '20:35:00', CURDATE() + INTERVAL 7 DAY, 0, '', '20 Kg', 'Yes', 6100, 1.08, 'Bangladesh', 'Bangladesh', '01 hour 05 minute', 'ATR 72-600',      'Hazrat Shahjalal International Airport', 2, 'Osmani International Airport', 1),
+('Biman Bangladesh Airlines', 'Dhaka', 'Sylhet', 'Economy Class', CURDATE() + INTERVAL 7 DAY, '04:50:00', '07:20:00', CURDATE() + INTERVAL 7 DAY, 1, 'Chattogram', '20 Kg', 'Yes', 4800, 2.5, 'Bangladesh', 'Bangladesh', '02 hour 30 minute', 'Dash 8-Q400', 'Hazrat Shahjalal International Airport', 2, 'Osmani International Airport', 1),
+('Biman Bangladesh Airlines', 'Dhaka', 'Sylhet', 'Business Class', CURDATE() + INTERVAL 7 DAY, '07:30:00', '08:30:00', CURDATE() + INTERVAL 7 DAY, 0, '', '30 Kg', 'Yes', 11500, 1.0, 'Bangladesh', 'Bangladesh', '01 hour 00 minute', 'Boeing 737-800', 'Hazrat Shahjalal International Airport', 2, 'Osmani International Airport', 1),
+('US-Bangla Airlines',        'Dhaka', 'Chattogram', 'Economy Class', CURDATE() + INTERVAL 3 DAY, '08:00:00', '09:00:00', CURDATE() + INTERVAL 3 DAY, 0, '', '20 Kg', 'No',  4200, 1.0, 'Bangladesh', 'Bangladesh', '01 hour 00 minute', 'ATR 72-600', 'Hazrat Shahjalal International Airport', 2, 'Shah Amanat International Airport', 1),
+('NOVOAIR',                   'Dhaka', 'Chattogram', 'Economy Class', CURDATE() + INTERVAL 3 DAY, '17:20:00', '18:15:00', CURDATE() + INTERVAL 3 DAY, 0, '', '20 Kg', 'Yes', 4700, 0.92, 'Bangladesh', 'Bangladesh', '00 hour 55 minute', 'ATR 72-500', 'Hazrat Shahjalal International Airport', 2, 'Shah Amanat International Airport', 1),
+('Biman Bangladesh Airlines', 'Dhaka', 'Cox''s Bazar', 'Economy Class', CURDATE() + INTERVAL 14 DAY, '09:40:00', '10:45:00', CURDATE() + INTERVAL 14 DAY, 0, '', '20 Kg', 'Yes', 6800, 1.08, 'Bangladesh', 'Bangladesh', '01 hour 05 minute', 'Boeing 737-800', 'Hazrat Shahjalal International Airport', 2, 'Cox''s Bazar Airport', 1),
+('US-Bangla Airlines',        'Chattogram', 'Dhaka', 'Economy Class', CURDATE() + INTERVAL 10 DAY, '12:00:00', '13:00:00', CURDATE() + INTERVAL 10 DAY, 0, '', '20 Kg', 'No', 4300, 1.0, 'Bangladesh', 'Bangladesh', '01 hour 00 minute', 'ATR 72-600', 'Shah Amanat International Airport', 1, 'Hazrat Shahjalal International Airport', 2);
