@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, abdeljalil_work, youness_part ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    name: Build, test and coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Build, run tests and check coverage
+        run: mvn -B verify
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jacoco-report
+          path: target/site/jacoco
+
+      - name: Upload runnable jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: airline-reservation-jar
+          path: target/airline-reservation.jar
+
+  database-schema:
+    name: Load schema into real MySQL
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run sql/horizon.sql
+        run: mysql -h 127.0.0.1 -u root < sql/horizon.sql
+      - name: Check demo data
+        run: |
+          mysql -h 127.0.0.1 -u root horizon -e "SELECT COUNT(*) AS flights FROM flight_details; SELECT COUNT(*) AS users FROM user_details;"
+
