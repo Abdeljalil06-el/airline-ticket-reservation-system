@@ -1,243 +1,223 @@
-<div align="center">
+# Airline Ticket Reservation System (refactored)
 
-# ✈️ Airline Ticket Reservation System
+[![CI](https://github.com/Abdeljalil06-el/airline-ticket-reservation-system/actions/workflows/ci.yml/badge.svg)](https://github.com/Abdeljalil06-el/airline-ticket-reservation-system/actions/workflows/ci.yml)
 
-### A full-featured Java desktop application with AI voice assistant
-### and Python ML-based flight price prediction
+A Java Swing desktop application for booking domestic flights in Bangladesh, backed by MySQL, with an
+optional machine-learning service that recommends whether to buy a ticket now or wait.
 
-![Java](https://img.shields.io/badge/Java-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white)
-![Python](https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white)
-![MySQL](https://img.shields.io/badge/MySQL-005C84?style=for-the-badge&logo=mysql&logoColor=white)
-![Flask](https://img.shields.io/badge/Flask-000000?style=for-the-badge&logo=flask&logoColor=white)
-![Scikit-learn](https://img.shields.io/badge/Scikit--learn-F7931E?style=for-the-badge&logo=scikit-learn&logoColor=white)
-![NetBeans](https://img.shields.io/badge/NetBeans-1B6AC6?style=for-the-badge&logo=apache-netbeans-ide&logoColor=white)
-![XAMPP](https://img.shields.io/badge/XAMPP-FB7A24?style=for-the-badge&logo=xampp&logoColor=white)
-
-</div>
+This repository is a **refactoring project** for the Software Engineering module. We started from an
+existing open-source project (original author: Samsul Arifin, see the first commits) and refactored it
+while keeping its behaviour: separation of concerns, SOLID, design patterns, test-driven development,
+CI/CD and Docker.
 
 ---
 
-## ✨ Overview
+## Features
 
-**Airline Ticket Reservation System** is a full-stack desktop application
-built with **Java Swing** and **MySQL**, integrated with a **Python Flask
-REST API** for machine learning based flight price prediction. The system
-features an AI-powered voice assistant using **Google Dialogflow**, offline
-speech recognition using **Vosk**, and is trained on real Bangladesh
-domestic flight data with **~85% prediction accuracy**.
-
----
-
-## 🚀 Features
-
-| Feature | Description |
+| Customer | Administrator |
 |---|---|
-| 🔐 Secure Login | AES-encrypted saved credentials with remember me |
-| 🔢 OTP Verification | One-time password dialog for extra security |
-| ✈️ Flight Search | Search by source, destination, date and class |
-| 🤖 ML Price Prediction | Python Random Forest model predicts ticket prices |
-| 🎙️ AI Voice Assistant | Google Dialogflow chatbot with voice input and output |
-| 🗣️ Speech Recognition | Offline voice input using Vosk speech model |
-| 🔊 Text to Speech | Google TTS and FreeTTS for voice responses |
-| 📋 Booking System | Book tickets and view full booking history |
-| 👨‍💼 Admin Panel | Separate admin login and management dashboard |
-| 📅 Holiday Awareness | Pricing adjusts based on Bangladesh holidays |
-| 🌙 Dark / Light Mode | Toggle between dark and light UI themes |
-| 👤 Traveller Details | Save and manage passenger information |
+| Create an account, log in, "remember me" (username only) | Log in with an employee id |
+| Search flights by route, class and date | List, add, edit, view and delete flights |
+| Filter (refundable, stops, departure time) **and** sort (cheapest, fastest, earliest) together | List all bookings, cancel one booking |
+| "Buy now / wait" advice per flight (needs the prediction service) | Book tickets for a customer |
+| Book up to 4 tickets with a 3% convenience fee | |
+| See and cancel own bookings, edit profile and password | |
 
----
+## What was refactored (summary)
 
-## 🛠️ Tech Stack
+| Area | Before | After |
+|---|---|---|
+| Build | NetBeans project with JARs from the author's PC | Maven, runnable JAR, GitHub Actions |
+| Structure | 25 classes in one package | `ui`, `domain`, `persistence`, `service`, `pricing`, `validation`, `config` |
+| Data access | SQL in 9 screens, connection string copied 33 times | Repository interfaces + JDBC implementations, settings from environment |
+| Search screen | 21 copy-pasted handlers, ~6,300 lines | One `refreshResults()` + criteria object + Strategy for sorting, ~3,700 lines (mostly generated layout) |
+| Session | static `SessionManager` | `UserSession` inside the `AppContext` composition root, passed to screens |
+| Passwords | Plain text, AES "remember me" with a key in the source | Salted PBKDF2, old passwords upgraded at login, username-only "remember me" |
+| Tests | none | 73 tests (unit, H2 integration, HTTP stub), 88% line coverage of non-UI code |
 
-```
-Java Side
-──────────────────────────────────────────
-Language          →  Java (JDK 8+)
-GUI Framework     →  Java Swing + FlatLaf
-Database          →  MySQL (XAMPP)
-Calendar Widget   →  JCalendar
-HTTP Client       →  HttpURLConnection
-Encryption        →  AES (javax.crypto)
-AI Assistant      →  Google Dialogflow
-Speech Input      →  Vosk (offline model)
-Voice Output      →  Google TTS + FreeTTS
+Bugs fixed along the way: wrong flight booked after sorting/filtering, crash with more than 10 results,
+wrong journey duration sent to the price model, admin form rejecting every domestic flight, double
+handler on the registration button, contradictory phone/age/ticket rules, cancelling deleting every
+booking of the user on that flight, case-sensitive table name on Linux.
 
-Python Side
-──────────────────────────────────────────
-Language          →  Python 3.x
-Web Framework     →  Flask
-ML Library        →  Scikit-learn
-Data Processing   →  Pandas
-Model             →  Random Forest Regressor
-Model Accuracy    →  ~85%
-Dataset           →  5000 Bangladesh domestic flights
+## Architecture
+
+```mermaid
+flowchart TD
+    UI["Swing screens (ui)"] --> S["Services<br/>AuthService, FlightSearchService,<br/>BookingService, PriceAdviceService"]
+    CTX["AppContext (composition root)"] -. injects .-> UI
+    S --> R["Repository interfaces (persistence)"]
+    S --> C["PricePredictionClient"]
+    S --> D["Domain + validation"]
+    J["JDBC repositories"] -- implements --> R
+    H["HttpPricePredictionClient (Adapter)"] -- implements --> C
+    J --> DB[("MySQL")]
+    H --> ML["Python price API"]
 ```
 
----
+Main classes of the search and booking flow:
 
-## 📁 Project Structure
-
+```mermaid
+classDiagram
+    class FlightBooking {
+      -FlightSearchCriteria baseCriteria
+      -SortOrder sortOrder
+      -refreshResults()
+      -selectFlight(int)
+    }
+    class FlightSearchCriteria {
+      +withRefundable(Boolean)
+      +withStops(Integer)
+      +withTimeSlot(DepartureTimeSlot)
+      +withSortOrder(SortOrder)
+    }
+    class SortOrder {
+      <<enumeration>>
+      DEFAULT
+      CHEAPEST
+      FASTEST
+      EARLIEST
+      +comparator()
+    }
+    class FlightSearchService {
+      +search(criteria) List~Flight~
+    }
+    class BookingService {
+      +quote(flight, tickets) PriceQuote
+      +book(username, flight, tickets) int
+      +cancel(bookingId) boolean
+    }
+    class PriceAdviceService {
+      +adviseFor(flight) PriceAdvice
+    }
+    class FlightRepository {
+      <<interface>>
+      +search(criteria) List~Flight~
+      +findById(id) Optional~Flight~
+    }
+    class BookingRepository {
+      <<interface>>
+      +create(username, flightId, tickets, total) int
+      +delete(bookingId) boolean
+    }
+    class PricePredictionClient {
+      <<interface>>
+      +predict(request) double
+    }
+    FlightBooking --> FlightSearchService
+    FlightBooking --> BookingService
+    FlightBooking --> PriceAdviceService
+    FlightBooking ..> FlightSearchCriteria
+    FlightSearchCriteria --> SortOrder
+    FlightSearchService --> FlightRepository
+    BookingService --> BookingRepository
+    BookingService --> PriceCalculator
+    PriceAdviceService --> PricePredictionClient
+    PriceAdviceService --> PriceAdvisor
+    JdbcFlightRepository ..|> FlightRepository
+    JdbcBookingRepository ..|> BookingRepository
+    HttpPricePredictionClient ..|> PricePredictionClient
 ```
-Airline Ticket Reservation System/
-│
-├── src/
-│   └── airline/ticket/reservation/system/
-│       ├── LoadingScreen.java          ← App entry point
-│       ├── LoginPage.java              ← Login with AES encryption
-│       ├── LoginOption.java            ← Login type selection
-│       ├── CreateAccount.java          ← New user registration
-│       ├── OTPDialog.java              ← OTP verification
-│       ├── SessionManager.java         ← User session handling
-│       ├── MainPage.java               ← Main dashboard
-│       ├── FlightBooking.java          ← Flight search and booking
-│       ├── SearchTickets.java          ← Search available tickets
-│       ├── Ticket.java                 ← Ticket details
-│       ├── Traveller.java              ← Passenger information
-│       ├── MyBookings.java             ← Booking history
-│       ├── MyDetails.java              ← User profile
-│       ├── AdminLoginDialog.java       ← Admin authentication
-│       ├── AdminPage.java              ← Admin management
-│       ├── AssistantDialog.java        ← AI chatbot UI
-│       ├── DialogflowClient.java       ← Google Dialogflow API
-│       ├── MicrophoneRecorder.java     ← Voice input recorder
-│       ├── SpeechToText.java           ← Vosk speech recognition
-│       ├── TextToSpeech.java           ← Voice output
-│       ├── FlightFormDialog.java       ← Flight entry form
-│       ├── FlightPriceClient.java      ← Calls Python ML API
-│       └── HolidaySeasonManager.java   ← Holiday pricing logic
-│
-├── FlightML/
-│   ├── flight_price_prediction.py      ← ML model training script
-│   ├── flight_price_api.py             ← Flask REST API server
-│   ├── flight_price_model.pkl          ← Trained Random Forest model
-│   ├── encoders.pkl                    ← Label encoders
-│   └── Bangladesh_Domestic_Flights_5000.csv  ← Real flight dataset
-│
-├── sql/
-│   └── horizon.sql                     ← Database setup script
-│
-└── README.md
-```
 
----
+## Requirements
 
-## ⚙️ Requirements
+- JDK 17 or newer
+- Maven 3.9+
+- MySQL 8: either with Docker (recommended) or an existing MySQL / XAMPP installation
 
-### Java side
-- ✅ Java JDK 8 or higher — [Download here](https://www.oracle.com/java/technologies/downloads/)
-- ✅ Apache NetBeans IDE — [Download here](https://netbeans.apache.org/)
-- ✅ XAMPP installed and running — [Download here](https://www.apachefriends.org/)
-- ✅ MySQL Connector JAR — [Download here](https://dev.mysql.com/downloads/connector/j/)
+## Setup
 
-### Python side
-- ✅ Python 3.8 or higher — [Download here](https://www.python.org/downloads/)
-- ✅ Flask, Scikit-learn, Pandas, Joblib
+### 1. Database
 
-Install all Python requirements with one command:
+**With Docker** (creates the `horizon` database with demo data):
+
 ```bash
-pip install flask scikit-learn pandas joblib
+docker compose up -d
 ```
 
----
+**Without Docker** (XAMPP or a local MySQL): import the script, which creates the database and tables:
 
-## 🗄️ Database Setup
-
-**Step 1** — Open XAMPP Control Panel and start **Apache** and **MySQL**
-
-**Step 2** — Open your browser and go to:
-```
-http://localhost/phpmyadmin
-```
-
-**Step 3** — Click **New** on the left side and create a database called:
-```
-horizon
-```
-
-**Step 4** — Click the **SQL** tab and run the script from `sql/horizon.sql`
-
----
-
-## 🤖 ML Model Details
-
-The price prediction model was trained on real Bangladesh domestic flight data:
-
-```
-Dataset       →  5000 real Bangladesh domestic flight records
-Algorithm     →  Random Forest Regressor
-Features      →  Source, Destination, Duration, Stopovers,
-                 Class, Seasonality, Days Before Departure
-Target        →  Total Fare (BDT)
-Accuracy      →  ~85%
-API           →  Flask REST API running on localhost:5000
-```
-
----
-
-## ▶️ How to Run
-
-### Step 1 — Start the Python ML API
 ```bash
-cd FlightML
-python flight_price_api.py
-```
-The API will start at `http://localhost:5000` — keep this running
-
-### Step 2 — Start XAMPP
-- Open XAMPP Control Panel
-- Start **Apache** and **MySQL** — both must be green
-
-### Step 3 — Set up the database
-- Go to `http://localhost/phpmyadmin`
-- Create database called `horizon`
-- Run `sql/horizon.sql`
-
-### Step 4 — Open the Java project
-- Open NetBeans → File → Open Project
-- Select the project folder
-- Add all JAR files from `dist/lib/` to Libraries
-- Add MySQL Connector JAR to Libraries
-- Press **F6** to run
-
----
-
-## 🔑 Default Login
-
-```
-Username  →  admin
-Password  →  (set during database setup)
+mysql -u root < sql/horizon.sql
 ```
 
-New users can register directly from the login screen.
+### 2. Build and run
 
----
+```bash
+mvn verify                                   # compile, run tests, check coverage, build the jar
+java -jar target/airline-reservation.jar     # start the application
+```
 
-## 🔗 Related Projects
+### Configuration
 
-This project is part of a series of desktop applications:
+All settings are optional; the defaults match the original project.
 
-👉 [E-Book Reader](https://github.com/samsul-arifin-17/ebook-reader) — Java Swing PDF library manager
+| Environment variable | Default | Meaning |
+|---|---|---|
+| `DB_URL` | `jdbc:mysql://localhost:3306/horizon` | JDBC URL |
+| `DB_USER` | `root` | Database user |
+| `DB_PASSWORD` | *(empty)* | Database password |
+| `PREDICTION_URL` | `http://127.0.0.1:5000/predict` | Price prediction service |
+| `HOLIDAY_CALENDAR` | `data/Holiday_Calendar.csv` | Holiday/season calendar (CSV: `date,type,name,notes`); if missing every date is "Regular" |
 
-👉 [Student Grade Calculator](https://github.com/samsul-arifin-17/student-grade-calculator) — Java Swing GPA calculator
+### Demo accounts (from `sql/horizon.sql`)
 
----
+| Role | Login | Password |
+|---|---|---|
+| Customer | `demo` | `demo123` |
+| Customer | `rahma` | `rahma123` |
+| Admin | employee id `1001` | `admin123` |
 
-## 👨‍💻 Author
+Demo flights are created relative to today's date (for example Dhaka -> Sylhet, Economy Class, 7 days from
+now). The seed passwords are plain text on purpose: they are replaced by hashes at the first login.
 
-<div align="center">
+## Usage
 
-**Samsul Arifin**
+1. Choose **User** or **Admin** on the start screen.
+2. Customer: log in (or create an account), choose route, class and date, then **Search**.
+3. On the results screen combine filters (refundable, stops, departure time) with a sort button; **Clear
+   Filters** resets them. Click **Select** on a flight, choose the number of tickets and **Buy Now**.
+4. **My Bookings** lists and cancels bookings; **My Details** edits the profile (current password required).
+5. Admin: manage flights, see and cancel bookings, or book a ticket for a customer by flight id.
 
+The buy/wait advice needs the Python price service at `PREDICTION_URL`. The service's code is not part
+of the original repository (only its datasets in `Price_Prediction/`); without it each flight shows
+"Prediction error" and everything else works.
 
-[![GitHub](https://img.shields.io/badge/GitHub-samsul--arifin--17-181717?style=for-the-badge&logo=github)](https://github.com/samsul-arifin-17)
-[![Email](https://img.shields.io/badge/Email-smarifin17@gmail.com-D14836?style=for-the-badge&logo=gmail&logoColor=white)](mailto:smarifin17@gmail.com)
+## Tests
 
-</div>
+```bash
+mvn test        # 73 tests
+mvn verify      # tests + JaCoCo coverage check (>= 70% lines, UI excluded) + jar
+```
 
----
+- Unit tests: pricing, buy/wait advice (characterization tests of the original rule), validators,
+  password hashing, services (Mockito), holiday calendar.
+- Integration tests: JDBC repositories against an in-memory H2 database in MySQL mode.
+- HTTP adapter tests against a small local HTTP server.
+- Coverage report: `target/site/jacoco/index.html`.
 
-<div align="center">
+## Continuous integration
 
-⭐ If you found this project helpful, please give it a star!
+`.github/workflows/ci.yml` runs on pushes to `main` and the team branches and on pull requests:
 
-</div>
+1. **Build, test and coverage**: `mvn verify`; uploads the coverage report and the jar.
+2. **Database schema**: loads `sql/horizon.sql` into a MySQL 8 service and checks the demo data.
+
+## Project structure
+
+```
+src/main/java/airline/ticket/reservation/system/
+  App.java, AppContext.java   entry point and composition root
+  config/                     database settings
+  domain/                     Flight, FlightSearchCriteria, SortOrder, UserSession, ...
+  persistence/                repository interfaces; jdbc/ implementations
+  service/                    AuthService, BookingService, FlightSearchService, PasswordHasher, ...
+  pricing/                    PriceCalculator, PriceAdvisor, PriceAdviceService, prediction client
+  validation/                 UserValidator, FlightValidator
+  ui/                         Swing screens (NetBeans forms)
+src/test/                     tests and the H2 schema
+sql/horizon.sql               MySQL schema + demo data
+experimental/voice-assistant/ original voice assistant, not built (needs private cloud credentials)
+Price_Prediction/             datasets of the original price model
+```
