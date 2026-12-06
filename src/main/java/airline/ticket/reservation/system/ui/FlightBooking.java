@@ -1,203 +1,259 @@
 package airline.ticket.reservation.system.ui;
 
-import airline.ticket.reservation.system.pricing.HolidaySeasonManager;
-
+import airline.ticket.reservation.system.AppContext;
+import airline.ticket.reservation.system.domain.DepartureTimeSlot;
+import airline.ticket.reservation.system.domain.Flight;
+import airline.ticket.reservation.system.domain.FlightSearchCriteria;
+import airline.ticket.reservation.system.domain.SortOrder;
+import airline.ticket.reservation.system.persistence.DataAccessException;
+import airline.ticket.reservation.system.pricing.PriceAdvice;
+import airline.ticket.reservation.system.pricing.PriceCalculator;
+import airline.ticket.reservation.system.pricing.PriceQuote;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
-import java.io.*;
-import java.net.HttpURLConnection;
-import java.net.URL;
-
-import java.awt.HeadlessException;
 import java.awt.Insets;
-import static java.lang.ProcessBuilder.Redirect.to;
-import java.sql.Connection;
-import java.sql.DriverManager;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.util.Date;
-import javax.swing.JLabel;
-import javax.swing.JOptionPane;
-import javax.swing.JPanel;
-import org.json.JSONObject;
-import java.util.Map;
-import java.util.HashMap;
-import java.time.LocalDate;
-import org.json.JSONObject;
-import org.json.JSONObject;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.sql.ResultSet;
-import java.time.LocalDate;
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
-import java.net.HttpURLConnection;
-import java.net.URL;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JDialog;
+import javax.swing.JLabel;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
 import javax.swing.JSpinner;
 import javax.swing.SpinnerNumberModel;
+import javax.swing.SwingWorker;
 import javax.swing.border.TitledBorder;
-import org.json.JSONArray;
-import org.json.JSONObject;
-import java.sql.Timestamp;
-import java.time.DayOfWeek;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 
-
+/**
+ * Search results screen.
+ *
+ * <p>Before the refactoring, each of the 21 buttons and check boxes had its own copy of the SQL
+ * query, the rendering code and the price prediction call (about 5,000 lines). Filters could not
+ * be combined with sorting, the booked flight id was only stored by one of the 21 handlers, and
+ * more than 10 results crashed the screen. Now every control only changes the search criteria and
+ * calls {@link #refreshResults()}; the data comes from {@code FlightSearchService} and the advice
+ * from {@code PriceAdviceService}, computed in the background so the window stays responsive.
+ */
 public class FlightBooking extends javax.swing.JFrame {
 
-    private static final int MAX_TICKETS = 10;
-    String source;
-    String source0;
-    String destination;
-    String destination0;
+    private static final DateTimeFormatter LABEL_DATE = DateTimeFormatter.ofPattern("dd-MM-yyyy");
 
-    String fClass;
-    private String class0;
-    Date fDate;
-    private Date date0;
-    
-    private final String username;
+    private final AppContext app;
+    private final FlightSearchCriteria baseCriteria;
+    private SortOrder sortOrder = SortOrder.DEFAULT;
+    private List<TicketPanelView> panels;
+    /** Flights currently displayed, in panel order: the select button of panel i books shownFlights.get(i). */
+    private List<Flight> shownFlights = List.of();
+    private SwingWorker<Void, AdviceResult> adviceWorker;
 
-    MainPage mp = new MainPage();
-    
-    int[] flightID = new int[10]; // OK inside a method
-
-    JPanel[] tp = new JPanel[10];
-    JLabel[] id = new JLabel[10];    
-    JLabel[] nam = new JLabel[10];
-    JLabel[] frm = new JLabel[10];
-    JLabel[] to = new JLabel[10];
-    JLabel[] cl = new JLabel[10];
-    JLabel[] dl = new JLabel[10];
-    JLabel[] dt = new JLabel[10];
-    JLabel[] at = new JLabel[10];
-    JLabel[] ad = new JLabel[10];
-    JLabel[] st = new JLabel[10];
-    JLabel[] sNam = new JLabel[10];
-    JLabel[] bag = new JLabel[10];
-    JLabel[] ref = new JLabel[10];
-    JLabel[] tk = new JLabel[10];
-    JLabel[] advice = new JLabel[10];
-    javax.swing.JButton[] select = new javax.swing.JButton[10];
-    
-    private HolidaySeasonManager holidaySeasonManager = new HolidaySeasonManager();
-
-    public FlightBooking() {
-        username = SessionManager.getUsername();
+    public FlightBooking(AppContext app, FlightSearchCriteria criteria) {
+        this.app = app;
+        this.baseCriteria = criteria.withoutFilters();
         initComponents();
-        initializeTicketPanels();
-        noFlight.setVisible(false);
+        panels = createTicketPanelViews();
+        labelSource.setText(criteria.source());
+        labelDestination.setText(criteria.destination());
+        labelClass.setText(criteria.travelClass());
+        labelDate.setText(criteria.date().format(LABEL_DATE));
         setLocationRelativeTo(null);
-        
+        refreshResults();
+    }
+
+    private List<TicketPanelView> createTicketPanelViews() {
+        return List.of(
+                new TicketPanelView(ticketPanel, fID, fName, fromLabel, toLabel, classLabel, dateLavel, dTime, aTime,
+                        aDate, stopNo, stopName, baggage, refund, price, adviceLabel0, selectBtn),
+                new TicketPanelView(ticketPanel1, fID1, fName1, fromLabel1, toLabel1, classLabel1, dateLavel1, dTime1,
+                        aTime1, aDate1, stopNo1, stopName1, baggage1, refund1, price1, adviceLabel1, selectBtn1),
+                new TicketPanelView(ticketPanel2, fID2, fName2, fromLabel2, toLabel2, classLabel2, dateLavel2, dTime2,
+                        aTime2, aDate2, stopNo2, stopName2, baggage2, refund2, price2, adviceLabel2, selectBtn2),
+                new TicketPanelView(ticketPanel3, fID3, fName3, fromLabel3, toLabel3, classLabel3, dateLavel3, dTime3,
+                        aTime3, aDate3, stopNo3, stopName3, baggage3, refund3, price3, adviceLabel3, selectBtn3),
+                new TicketPanelView(ticketPanel4, fID4, fName4, fromLabel4, toLabel4, classLabel4, dateLavel4, dTime4,
+                        aTime4, aDate4, stopNo4, stopName4, baggage4, refund4, price4, adviceLabel4, selectBtn4),
+                new TicketPanelView(ticketPanel5, fID5, fName5, fromLabel5, toLabel5, classLabel5, dateLavel5, dTime5,
+                        aTime5, aDate5, stopNo5, stopName5, baggage5, refund5, price5, adviceLabel5, selectBtn5),
+                new TicketPanelView(ticketPanel6, fID6, fName6, fromLabel6, toLabel6, classLabel6, dateLavel6, dTime6,
+                        aTime6, aDate6, stopNo6, stopName6, baggage6, refund6, price6, adviceLabel6, selectBtn6),
+                new TicketPanelView(ticketPanel7, fID7, fName7, fromLabel7, toLabel7, classLabel7, dateLavel7, dTime7,
+                        aTime7, aDate7, stopNo7, stopName7, baggage7, refund7, price7, adviceLabel7, selectBtn7),
+                new TicketPanelView(ticketPanel8, fID8, fName8, fromLabel8, toLabel8, classLabel8, dateLavel8, dTime8,
+                        aTime8, aDate8, stopNo8, stopName8, baggage8, refund8, price8, adviceLabel8, selectBtn8),
+                new TicketPanelView(ticketPanel9, fID9, fName9, fromLabel9, toLabel9, classLabel9, dateLavel9, dTime9,
+                        aTime9, aDate9, stopNo9, stopName9, baggage9, refund9, price9, adviceLabel9, selectBtn9));
+    }
+
+    /** Reads the filter controls and the chosen sort order into one criteria object. */
+    private FlightSearchCriteria currentCriteria() {
+        FlightSearchCriteria criteria = baseCriteria.withSortOrder(sortOrder);
+        if (refundCB.isSelected()) {
+            criteria = criteria.withRefundable(true);
+        } else if (nonRefundCB.isSelected()) {
+            criteria = criteria.withRefundable(false);
+        }
+        if (nonStopCB.isSelected()) {
+            criteria = criteria.withStops(0);
+        } else if (stopCB.isSelected()) {
+            criteria = criteria.withStops(1);
+        }
+        if (time00.isSelected()) {
+            criteria = criteria.withTimeSlot(DepartureTimeSlot.NIGHT);
+        } else if (time06.isSelected()) {
+            criteria = criteria.withTimeSlot(DepartureTimeSlot.MORNING);
+        } else if (time12.isSelected()) {
+            criteria = criteria.withTimeSlot(DepartureTimeSlot.AFTERNOON);
+        } else if (time18.isSelected()) {
+            criteria = criteria.withTimeSlot(DepartureTimeSlot.EVENING);
+        }
+        return criteria;
+    }
+
+    /** The single place where results are loaded and displayed. */
+    private void refreshResults() {
+        cancelPendingAdvice();
+        List<Flight> results;
         try {
-            holidaySeasonManager.loadFromCSV("E:\\\\Java\\\\Holidays\\\\Holiday_Calendar.csv");
-        } catch (Exception e) {
-            e.printStackTrace();
-            // handle loading error gracefully
+            results = app.flightSearch().search(currentCriteria());
+        } catch (DataAccessException e) {
+            JOptionPane.showMessageDialog(this, "An error occurred while searching for flights. Please try again.");
+            return;
         }
-
+        shownFlights = results.subList(0, Math.min(results.size(), panels.size()));
+        no.setText(String.valueOf(results.size()));
+        noFlight.setVisible(results.isEmpty());
+        for (int i = 0; i < panels.size(); i++) {
+            if (i < shownFlights.size()) {
+                panels.get(i).show(shownFlights.get(i));
+            } else {
+                panels.get(i).hide();
+            }
+        }
+        loadAdviceInBackground(shownFlights);
     }
 
-    private void initializeTicketPanels() {
-        tp[0] = ticketPanel;   tp[1] = ticketPanel1; tp[2] = ticketPanel2; tp[3] = ticketPanel3; tp[4] = ticketPanel4;
-        tp[5] = ticketPanel5;  tp[6] = ticketPanel6; tp[7] = ticketPanel7; tp[8] = ticketPanel8; tp[9] = ticketPanel9;
+    private void sortBy(SortOrder order) {
+        sortOrder = order;
+        refreshResults();
+    }
 
-        id[0] = fID; id[1] = fID1; id[2] = fID2; id[3] = fID3; id[4] = fID4;
-        id[5] = fID5; id[6] = fID6; id[7] = fID7; id[8] = fID8; id[9] = fID9;
+    private void clearFiltersAndRefresh() {
+        buttonGroup1.clearSelection();
+        buttonGroup2.clearSelection();
+        buttonGroup3.clearSelection();
+        sortOrder = SortOrder.DEFAULT;
+        refreshResults();
+    }
 
-        nam[0] = fName; nam[1] = fName1; nam[2] = fName2; nam[3] = fName3; nam[4] = fName4;
-        nam[5] = fName5; nam[6] = fName6; nam[7] = fName7; nam[8] = fName8; nam[9] = fName9;
+    private record AdviceResult(int panelIndex, PriceAdvice advice) {
+    }
 
-        frm[0] = fromLabel; frm[1] = fromLabel1; frm[2] = fromLabel2; frm[3] = fromLabel3; frm[4] = fromLabel4;
-        frm[5] = fromLabel5; frm[6] = fromLabel6; frm[7] = fromLabel7; frm[8] = fromLabel8; frm[9] = fromLabel9;
+    /** Price advice calls the prediction service once per remaining day, so it must not run on the UI thread. */
+    private void loadAdviceInBackground(List<Flight> flights) {
+        adviceWorker = new SwingWorker<>() {
+            @Override
+            protected Void doInBackground() {
+                for (int i = 0; i < flights.size() && !isCancelled(); i++) {
+                    publish(new AdviceResult(i, app.priceAdvice().adviseFor(flights.get(i))));
+                }
+                return null;
+            }
 
-        to[0] = toLabel; to[1] = toLabel1; to[2] = toLabel2; to[3] = toLabel3; to[4] = toLabel4;
-        to[5] = toLabel5; to[6] = toLabel6; to[7] = toLabel7; to[8] = toLabel8; to[9] = toLabel9;
+            @Override
+            protected void process(List<AdviceResult> chunks) {
+                if (!isCancelled()) {
+                    chunks.forEach(r -> panels.get(r.panelIndex()).showAdvice(r.advice()));
+                }
+            }
+        };
+        adviceWorker.execute();
+    }
 
-        cl[0] = classLabel; cl[1] = classLabel1; cl[2] = classLabel2; cl[3] = classLabel3; cl[4] = classLabel4;
-        cl[5] = classLabel5; cl[6] = classLabel6; cl[7] = classLabel7; cl[8] = classLabel8; cl[9] = classLabel9;
-
-        dl[0] = dateLavel; dl[1] = dateLavel1; dl[2] = dateLavel2; dl[3] = dateLavel3; dl[4] = dateLavel4;
-        dl[5] = dateLavel5; dl[6] = dateLavel6; dl[7] = dateLavel7; dl[8] = dateLavel8; dl[9] = dateLavel9;
-
-        dt[0] = dTime; dt[1] = dTime1; dt[2] = dTime2; dt[3] = dTime3; dt[4] = dTime4;
-        dt[5] = dTime5; dt[6] = dTime6; dt[7] = dTime7; dt[8] = dTime8; dt[9] = dTime9;
-
-        at[0] = aTime; at[1] = aTime1; at[2] = aTime2; at[3] = aTime3; at[4] = aTime4;
-        at[5] = aTime5; at[6] = aTime6; at[7] = aTime7; at[8] = aTime8; at[9] = aTime9;
-
-        ad[0] = aDate; ad[1] = aDate1; ad[2] = aDate2; ad[3] = aDate3; ad[4] = aDate4;
-        ad[5] = aDate5; ad[6] = aDate6; ad[7] = aDate7; ad[8] = aDate8; ad[9] = aDate9;
-
-        st[0] = stopNo; st[1] = stopNo1; st[2] = stopNo2; st[3] = stopNo3; st[4] = stopNo4;
-        st[5] = stopNo5; st[6] = stopNo6; st[7] = stopNo7; st[8] = stopNo8; st[9] = stopNo9;
-
-        sNam[0] = stopName; sNam[1] = stopName1; sNam[2] = stopName2; sNam[3] = stopName3; sNam[4] = stopName4;
-        sNam[5] = stopName5; sNam[6] = stopName6; sNam[7] = stopName7; sNam[8] = stopName8; sNam[9] = stopName9;
-
-        bag[0] = baggage; bag[1] = baggage1; bag[2] = baggage2; bag[3] = baggage3; bag[4] = baggage4;
-        bag[5] = baggage5; bag[6] = baggage6; bag[7] = baggage7; bag[8] = baggage8; bag[9] = baggage9;
-
-        ref[0] = refund; ref[1] = refund1; ref[2] = refund2; ref[3] = refund3; ref[4] = refund4;
-        ref[5] = refund5; ref[6] = refund6; ref[7] = refund7; ref[8] = refund8; ref[9] = refund9;
-
-        tk[0] = price; tk[1] = price1; tk[2] = price2; tk[3] = price3; tk[4] = price4;
-        tk[5] = price5; tk[6] = price6; tk[7] = price7; tk[8] = price8; tk[9] = price9;
-        select[0] = selectBtn;
-        select[1] = selectBtn1;
-        select[2] = selectBtn2;
-        select[3] = selectBtn3;
-        select[4] = selectBtn4;
-        select[5] = selectBtn5;
-        select[6] = selectBtn6;
-        select[7] = selectBtn7;
-        select[8] = selectBtn8;
-        select[9] = selectBtn9;
-
-        advice[0] = adviceLabel0;
-        advice[1] = adviceLabel1;
-        advice[2] = adviceLabel2;
-        advice[3] = adviceLabel3;
-        advice[4] = adviceLabel4;
-        advice[5] = adviceLabel5;
-        advice[6] = adviceLabel6;
-        advice[7] = adviceLabel7;
-        advice[8] = adviceLabel8;
-        advice[9] = adviceLabel9;
-
-        for (int i = 0; i < MAX_TICKETS; i++) {
-            tp[i].setVisible(false);
+    private void cancelPendingAdvice() {
+        if (adviceWorker != null) {
+            adviceWorker.cancel(true);
         }
     }
 
-    public void populateTicketPanel(int j, java.sql.ResultSet rs) throws java.sql.SQLException {
-        tp[j].setVisible(true);
-        id[j].setText(rs.getString(1));
-        nam[j].setText(rs.getString(2));
-        frm[j].setText(rs.getString(3));
-        to[j].setText(rs.getString(4));
-        cl[j].setText(rs.getString(5));
-        dl[j].setText(rs.getString(6));
-        dt[j].setText(rs.getString(7));
-        at[j].setText(rs.getString(8));
-        ad[j].setText(rs.getString(9));
-        st[j].setText(rs.getString(10));
-        sNam[j].setText(rs.getString(11));
-        bag[j].setText(rs.getString(12));
-        ref[j].setText(rs.getString(13));
-        tk[j].setText(rs.getString(14));
-        // --- Advice Logic Call ---
-predictFuturePricesAndAdvise(rs, j);
+    private void selectFlight(int panelIndex) {
+        if (panelIndex < shownFlights.size()) {
+            showBookingSummaryDialog(shownFlights.get(panelIndex));
+        }
+    }
 
+    private void showBookingSummaryDialog(Flight flight) {
+        PriceQuote single = app.bookings().quote(flight, 1);
+
+        JDialog dialog = new JDialog(this, "Booking Summary", true);
+        dialog.setSize(420, 320);
+        dialog.setLayout(new BorderLayout());
+        dialog.setLocationRelativeTo(this);
+
+        JPanel contentPanel = new JPanel(new GridBagLayout());
+        contentPanel.setBorder(BorderFactory.createTitledBorder(
+                BorderFactory.createLineBorder(new Color(70, 130, 180), 2, true),
+                "Ticket Price Details", TitledBorder.LEFT, TitledBorder.TOP,
+                new Font("Segoe UI", Font.BOLD, 16), new Color(30, 30, 30)));
+        contentPanel.setBackground(new Color(250, 250, 255));
+
+        GridBagConstraints gbc = new GridBagConstraints();
+        gbc.insets = new Insets(10, 20, 10, 20);
+        gbc.anchor = GridBagConstraints.WEST;
+        Font labelFont = new Font("Segoe UI", Font.PLAIN, 14);
+        Font valueFont = new Font("Segoe UI", Font.BOLD, 14);
+
+        addRow(contentPanel, gbc, 0, "Base Fare:", new JLabel(single.baseFare() + " BDT"), labelFont, valueFont);
+        addRow(contentPanel, gbc, 1, "Convenience Fee (3%):", new JLabel(single.convenienceFee() + " BDT"), labelFont, valueFont);
+        JSpinner ticketSpinner = new JSpinner(new SpinnerNumberModel(1, 1, PriceCalculator.MAX_TICKETS, 1));
+        ((JSpinner.DefaultEditor) ticketSpinner.getEditor()).getTextField().setFont(valueFont);
+        addRow(contentPanel, gbc, 2, "Number of Tickets:", ticketSpinner, labelFont, valueFont);
+        JLabel totalLabel = new JLabel();
+        totalLabel.setForeground(new Color(0, 102, 204));
+        addRow(contentPanel, gbc, 3, "Total Price:", totalLabel, labelFont, new Font("Segoe UI", Font.BOLD, 15));
+
+        Runnable updateTotal = () -> totalLabel.setText(
+                app.bookings().quote(flight, (int) ticketSpinner.getValue()).total() + " BDT");
+        updateTotal.run();
+        ticketSpinner.addChangeListener(e -> updateTotal.run());
+
+        JButton buyBtn = new JButton("Buy Now");
+        buyBtn.setFocusPainted(false);
+        buyBtn.setBackground(new Color(0, 153, 76));
+        buyBtn.setForeground(Color.WHITE);
+        buyBtn.setFont(new Font("Segoe UI", Font.BOLD, 14));
+        buyBtn.setPreferredSize(new Dimension(100, 35));
+        buyBtn.addActionListener(e -> {
+            try {
+                app.bookings().book(app.session().requireUsername(), flight, (int) ticketSpinner.getValue());
+                JOptionPane.showMessageDialog(this, "Booking Successful!");
+                dialog.dispose();
+            } catch (DataAccessException | IllegalArgumentException ex) {
+                JOptionPane.showMessageDialog(this, "Booking Failed: " + ex.getMessage());
+            }
+        });
+
+        JPanel buttonPanel = new JPanel();
+        buttonPanel.setBackground(new Color(240, 248, 255));
+        buttonPanel.add(buyBtn);
+        dialog.add(contentPanel, BorderLayout.CENTER);
+        dialog.add(buttonPanel, BorderLayout.SOUTH);
+        dialog.setVisible(true);
+    }
+
+    private static void addRow(JPanel panel, GridBagConstraints gbc, int row, String label,
+                               javax.swing.JComponent value, Font labelFont, Font valueFont) {
+        gbc.gridx = 0;
+        gbc.gridy = row;
+        JLabel caption = new JLabel(label);
+        caption.setFont(labelFont);
+        panel.add(caption, gbc);
+        gbc.gridx = 1;
+        value.setFont(valueFont);
+        panel.add(value, gbc);
     }
 
     /**
@@ -3231,2673 +3287,105 @@ predictFuturePricesAndAdvise(rs, j);
         pack();
     }// </editor-fold>//GEN-END:initComponents
 
+    // ---- Event handlers (names kept because the generated initComponents() refers to them) ----
+
     private void cheapestActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_cheapestActionPerformed
-
-        
-                    try {
-                        int j = 0;
-            System.out.println("Running advice logic for ticket " + j);
-                        // Load MySQL JDBC Driver
-                        Class.forName("com.mysql.cj.jdbc.Driver");
-
-                        // Database Connection
-                        Connection con = DriverManager.getConnection("jdbc:mysql://localhost:3306/horizon", "root", "");
-
-                        // Prepare SQL queries
-                        String query = "SELECT * FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? ORDER BY Price ASC";
-                        String query1 = "SELECT COUNT(*) AS row_count FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? ";
-
-                        PreparedStatement ps = con.prepareStatement(
-                            query,
-                            ResultSet.TYPE_SCROLL_INSENSITIVE,
-                            ResultSet.CONCUR_READ_ONLY
-                        );
-                        PreparedStatement ps1 = con.prepareStatement(query1);
-
-                        // Convert fDate to java.sql.Date if needed
-                        java.sql.Date sqlDate = new java.sql.Date(fDate.getTime());
-
-                        // Set parameters for both queries
-                        ps.setString(1, source);
-                        ps.setString(2, destination);
-                        ps.setString(3, fClass);
-                        ps.setDate(4, sqlDate);
-
-                        ps1.setString(1, source);
-                        ps1.setString(2, destination);
-                        ps1.setString(3, fClass);
-                        ps1.setDate(4, sqlDate);
-
-                        int rowCount = 0;
-
-                        // Execute the row count query
-                        ResultSet rs1 = ps1.executeQuery();
-                        
-                        if (rs1.next()) {
-                            rowCount = rs1.getInt("row_count"); // Retrieve row count as an integer
-                            no.setText(String.valueOf(rowCount));    // Convert integer to string and set it in the label
-                            System.out.println("Row count: " + rowCount);
-
-                            if (tp != null) {
-                                    for (int i = tp.length - 1; i >= 0; i--) {
-                                        if (tp[i] != null) {
-                                            tp[i].setVisible(rowCount > i);
-                                        }
-                                    }
-                                }
-
-                                noFlight.setVisible(rowCount < 1);
-                                
-                        }
-                        
-                        ResultSet rs = ps.executeQuery();
-                        
-                        if (rs.next()) {
-
-                        // Execute the main query for flight details
-                        
-
-                        // Check if there is a second row
-
-                        for (int i = 1; i <= rowCount; i++) {
-                            if (rs.absolute(i)) {  // Moves the cursor directly to row i
-                                System.out.println("Flight found on row " + i);
-                                 j=i-1;
-                        
-                        tp[j].setVisible(true);
-                        id[j].setText(rs.getString(1));
-                        nam[j].setText(rs.getString(2));
-                        frm[j].setText(rs.getString(3));
-                        to[j].setText(rs.getString(4));
-                        cl[j].setText(rs.getString(5));
-                        dl[j].setText(rs.getString(6));
-                        dt[j].setText(rs.getString(7));
-                        at[j].setText(rs.getString(8));
-                        ad[j].setText(rs.getString(9));
-                        st[j].setText(rs.getString(10));
-                        sNam[j].setText(rs.getString(11));
-                        bag[j].setText(rs.getString(12));
-                        ref[j].setText(rs.getString(13));
-                        tk[j].setText(rs.getString(14));
-        // --- Advice Logic Call ---
-predictFuturePricesAndAdvise(rs, j);
-
-                            }
-
-                        }
-                        
-                        
-                            
-                            rs.close();
-                            rs1.close();
-                            ps.close();
-                            ps1.close();
-                            con.close();
-                         }else {
-                             System.out.println("No flights found");
-                             //JOptionPane.showMessageDialog(null, "Something wrong");
-                                }
-
-                        } catch (HeadlessException | ClassNotFoundException | SQLException e) {
-                            JOptionPane.showMessageDialog(null, "An error occurred while searching for flights. Please try again.");
-                        }
-
-                    
+        sortBy(SortOrder.CHEAPEST);
     }//GEN-LAST:event_cheapestActionPerformed
 
     private void fastestActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_fastestActionPerformed
-
-        try {
-            int j = 0;
-            System.out.println("Running advice logic for ticket " + j);
-            // Load MySQL JDBC Driver
-            Class.forName("com.mysql.cj.jdbc.Driver");
-
-            // Database Connection
-            Connection con = DriverManager.getConnection("jdbc:mysql://localhost:3306/horizon", "root", "");
-
-            // Prepare SQL queries
-            String query = "SELECT * FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? ORDER BY Journey_Time ASC";
-            String query1 = "SELECT COUNT(*) AS row_count FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? ";
-
-            PreparedStatement ps = con.prepareStatement(
-                query,
-                ResultSet.TYPE_SCROLL_INSENSITIVE,
-                ResultSet.CONCUR_READ_ONLY
-            );
-            PreparedStatement ps1 = con.prepareStatement(query1);
-
-            // Convert fDate to java.sql.Date if needed
-            java.sql.Date sqlDate = new java.sql.Date(fDate.getTime());
-
-            // Set parameters for both queries
-            ps.setString(1, source);
-            ps.setString(2, destination);
-            ps.setString(3, fClass);
-            ps.setDate(4, sqlDate);
-
-            ps1.setString(1, source);
-            ps1.setString(2, destination);
-            ps1.setString(3, fClass);
-            ps1.setDate(4, sqlDate);
-
-            int rowCount = 0;
-
-            // Execute the row count query
-            ResultSet rs1 = ps1.executeQuery();
-                        
-                        if (rs1.next()) {
-                            rowCount = rs1.getInt("row_count"); // Retrieve row count as an integer
-                            no.setText(String.valueOf(rowCount));    // Convert integer to string and set it in the label
-                            System.out.println("Row count: " + rowCount);
-
-                            if (tp != null) {
-                                    for (int i = tp.length - 1; i >= 0; i--) {
-                                        if (tp[i] != null) {
-                                            tp[i].setVisible(rowCount > i);
-                                        }
-                                    }
-                                }
-
-                                noFlight.setVisible(rowCount < 1);
-                                
-                        }
-                        
-                        ResultSet rs = ps.executeQuery();
-                        
-                        if (rs.next()) {
-
-                        // Execute the main query for flight details
-                        
-
-                        // Check if there is a second row
-
-                        for (int i = 1; i <= rowCount; i++) {
-                            if (rs.absolute(i)) {  // Moves the cursor directly to row i
-                                System.out.println("Flight found on row " + i);
-                                 j=i-1;
-                        
-                        tp[j].setVisible(true);
-                        id[j].setText(rs.getString(1));
-                        nam[j].setText(rs.getString(2));
-                        frm[j].setText(rs.getString(3));
-                        to[j].setText(rs.getString(4));
-                        cl[j].setText(rs.getString(5));
-                        dl[j].setText(rs.getString(6));
-                        dt[j].setText(rs.getString(7));
-                        at[j].setText(rs.getString(8));
-                        ad[j].setText(rs.getString(9));
-                        st[j].setText(rs.getString(10));
-                        sNam[j].setText(rs.getString(11));
-                        bag[j].setText(rs.getString(12));
-                        ref[j].setText(rs.getString(13));
-                        tk[j].setText(rs.getString(14));
-        // --- Advice Logic Call ---
-predictFuturePricesAndAdvise(rs, j);
-
-                            }
-
-                        }
-                        
-                        
-                            
-                            rs.close();
-                            rs1.close();
-                            ps.close();
-                            ps1.close();
-                            con.close();
-                         }else {
-                             System.out.println("No flights found");
-                             //JOptionPane.showMessageDialog(null, "Something wrong");
-                                }
-
-            } catch (HeadlessException | ClassNotFoundException | SQLException e) {
-                JOptionPane.showMessageDialog(null, "An error occurred while searching for flights. Please try again.");
-            }
-
+        sortBy(SortOrder.FASTEST);
     }//GEN-LAST:event_fastestActionPerformed
 
     private void earliestActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_earliestActionPerformed
-        // TODO add your handling code here:
-
-        try {
-            int j = 0;
-            System.out.println("Running advice logic for ticket " + j);
-            // Load MySQL JDBC Driver
-            Class.forName("com.mysql.cj.jdbc.Driver");
-
-            // Database Connection
-            Connection con = DriverManager.getConnection("jdbc:mysql://localhost:3306/horizon", "root", "");
-
-            // Prepare SQL queries
-            String query = "SELECT * FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? ORDER BY Departure_Time ASC";
-            String query1 = "SELECT COUNT(*) AS row_count FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? ";
-
-            PreparedStatement ps = con.prepareStatement(
-                query,
-                ResultSet.TYPE_SCROLL_INSENSITIVE,
-                ResultSet.CONCUR_READ_ONLY
-            );
-            PreparedStatement ps1 = con.prepareStatement(query1);
-
-            // Convert fDate to java.sql.Date if needed
-            java.sql.Date sqlDate = new java.sql.Date(fDate.getTime());
-
-            // Set parameters for both queries
-            ps.setString(1, source);
-            ps.setString(2, destination);
-            ps.setString(3, fClass);
-            ps.setDate(4, sqlDate);
-
-            ps1.setString(1, source);
-            ps1.setString(2, destination);
-            ps1.setString(3, fClass);
-            ps1.setDate(4, sqlDate);
-
-            int rowCount = 0;
-
-            // Execute the row count query
-            ResultSet rs1 = ps1.executeQuery();
-                        
-                        if (rs1.next()) {
-                            rowCount = rs1.getInt("row_count"); // Retrieve row count as an integer
-                            no.setText(String.valueOf(rowCount));    // Convert integer to string and set it in the label
-                            System.out.println("Row count: " + rowCount);
-
-                            if (tp != null) {
-                                    for (int i = tp.length - 1; i >= 0; i--) {
-                                        if (tp[i] != null) {
-                                            tp[i].setVisible(rowCount > i);
-                                        }
-                                    }
-                                }
-
-                                noFlight.setVisible(rowCount < 1);
-                                
-                        }
-                        
-                        ResultSet rs = ps.executeQuery();
-                        
-                        if (rs.next()) {
-
-                        // Execute the main query for flight details
-                        
-
-                        // Check if there is a second row
-
-                        for (int i = 1; i <= rowCount; i++) {
-                            if (rs.absolute(i)) {  // Moves the cursor directly to row i
-                                System.out.println("Flight found on row " + i);
-                                 j=i-1;
-                        
-                        tp[j].setVisible(true);
-                        id[j].setText(rs.getString(1));
-                        nam[j].setText(rs.getString(2));
-                        frm[j].setText(rs.getString(3));
-                        to[j].setText(rs.getString(4));
-                        cl[j].setText(rs.getString(5));
-                        dl[j].setText(rs.getString(6));
-                        dt[j].setText(rs.getString(7));
-                        at[j].setText(rs.getString(8));
-                        ad[j].setText(rs.getString(9));
-                        st[j].setText(rs.getString(10));
-                        sNam[j].setText(rs.getString(11));
-                        bag[j].setText(rs.getString(12));
-                        ref[j].setText(rs.getString(13));
-                        tk[j].setText(rs.getString(14));
-        // --- Advice Logic Call ---
-predictFuturePricesAndAdvise(rs, j);
-
-                            }
-
-                        }
-                        
-                        
-                            
-                            rs.close();
-                            rs1.close();
-                            ps.close();
-                            ps1.close();
-                            con.close();
-                         }else {
-                             System.out.println("No flights found");
-                             //JOptionPane.showMessageDialog(null, "Something wrong");
-                                }
-
-            } catch (HeadlessException | ClassNotFoundException | SQLException e) {
-                JOptionPane.showMessageDialog(null, "An error occurred while searching for flights. Please try again.");
-            }
-
+        sortBy(SortOrder.EARLIEST);
     }//GEN-LAST:event_earliestActionPerformed
-    
 
-    private void selectBtn3MouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_selectBtn3MouseClicked
-       showBookingSummaryDialog(price3.getText(), username, flightID[3]);
-    }
-
-    
-    private void selectBtn2MouseClicked(java.awt.event.MouseEvent evt) {
-       showBookingSummaryDialog(price2.getText(), username, flightID[2]);
-    }
-
-
-    private void selectBtn1MouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_selectBtn1MouseClicked
-       showBookingSummaryDialog(price1.getText(), username, flightID[1]);
-    }
-    
     private void stopCBActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_stopCBActionPerformed
-        // TODO add your handling code here:
-        if(nonRefundCB.isSelected()){
-
-            try {
-                int j = 0;
-            System.out.println("Running advice logic for ticket " + j);
-                // Load MySQL JDBC Driver
-                Class.forName("com.mysql.cj.jdbc.Driver");
-
-                // Database Connection
-                Connection con = DriverManager.getConnection("jdbc:mysql://localhost:3306/horizon", "root", "");
-
-                // Prepare SQL queries
-                String query = "SELECT * FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? AND `Refundability` = ? AND `No_of_Stops` = ?";
-                String query1 = "SELECT COUNT(*) AS row_count FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? AND `Refundability` = ? AND `No_of_Stops` = ?";
-
-                PreparedStatement ps = con.prepareStatement(
-                    query,
-                    ResultSet.TYPE_SCROLL_INSENSITIVE,
-                    ResultSet.CONCUR_READ_ONLY
-                );
-                PreparedStatement ps1 = con.prepareStatement(query1);
-
-                // Convert fDate to java.sql.Date if needed
-                java.sql.Date sqlDate = new java.sql.Date(fDate.getTime());
-
-                // Set parameters for both queries
-                ps.setString(1, source);
-                ps.setString(2, destination);
-                ps.setString(3, fClass);
-                ps.setDate(4, sqlDate);
-                ps.setString(5, "No");
-                ps.setInt(6, 1);
-
-                ps1.setString(1, source);
-                ps1.setString(2, destination);
-                ps1.setString(3, fClass);
-                ps1.setDate(4, sqlDate);
-                ps1.setString(5, "No");
-                ps1.setInt(6, 1);
-
-                int rowCount = 0;
-
-                // Execute the row count query
-                ResultSet rs1 = ps1.executeQuery();
-                        
-                        if (rs1.next()) {
-                            rowCount = rs1.getInt("row_count"); // Retrieve row count as an integer
-                            no.setText(String.valueOf(rowCount));    // Convert integer to string and set it in the label
-                            System.out.println("Row count: " + rowCount);
-
-                            if (tp != null) {
-                                    for (int i = tp.length - 1; i >= 0; i--) {
-                                        if (tp[i] != null) {
-                                            tp[i].setVisible(rowCount > i);
-                                        }
-                                    }
-                                }
-
-                                noFlight.setVisible(rowCount < 1);
-                                
-                        }
-                        
-                        ResultSet rs = ps.executeQuery();
-                        
-                        if (rs.next()) {
-
-                        // Execute the main query for flight details
-                        
-
-                        // Check if there is a second row
-
-                        for (int i = 1; i <= rowCount; i++) {
-                            if (rs.absolute(i)) {  // Moves the cursor directly to row i
-                                System.out.println("Flight found on row " + i);
-                                 j=i-1;
-                        
-                        tp[j].setVisible(true);
-                        id[j].setText(rs.getString(1));
-                        nam[j].setText(rs.getString(2));
-                        frm[j].setText(rs.getString(3));
-                        to[j].setText(rs.getString(4));
-                        cl[j].setText(rs.getString(5));
-                        dl[j].setText(rs.getString(6));
-                        dt[j].setText(rs.getString(7));
-                        at[j].setText(rs.getString(8));
-                        ad[j].setText(rs.getString(9));
-                        st[j].setText(rs.getString(10));
-                        sNam[j].setText(rs.getString(11));
-                        bag[j].setText(rs.getString(12));
-                        ref[j].setText(rs.getString(13));
-                        tk[j].setText(rs.getString(14));
-        // --- Advice Logic Call ---
-predictFuturePricesAndAdvise(rs, j);
-
-                            }
-
-                        }
-                        
-                        
-                            
-                            rs.close();
-                            rs1.close();
-                            ps.close();
-                            ps1.close();
-                            con.close();
-                         }else {
-                             System.out.println("No flights found");
-                             //JOptionPane.showMessageDialog(null, "Something wrong");
-                                }
-
-                } catch (HeadlessException | ClassNotFoundException | SQLException e) {
-                    JOptionPane.showMessageDialog(null, "An error occurred while searching for flights. Please try again.");
-                }
-            }
-            else if(refundCB.isSelected()){
-
-                try {
-                    int j = 0;
-            System.out.println("Running advice logic for ticket " + j);
-                    // Load MySQL JDBC Driver
-                    Class.forName("com.mysql.cj.jdbc.Driver");
-
-                    // Database Connection
-                    Connection con = DriverManager.getConnection("jdbc:mysql://localhost:3306/horizon", "root", "");
-
-                    // Prepare SQL queries
-                    String query = "SELECT * FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? AND `Refundability` = ? AND `No_of_Stops` = ?";
-                    String query1 = "SELECT COUNT(*) AS row_count FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? AND `Refundability` = ? AND `No_of_Stops` = ?";
-
-                    PreparedStatement ps = con.prepareStatement(
-                        query,
-                        ResultSet.TYPE_SCROLL_INSENSITIVE,
-                        ResultSet.CONCUR_READ_ONLY
-                    );
-                    PreparedStatement ps1 = con.prepareStatement(query1);
-
-                    // Convert fDate to java.sql.Date if needed
-                    java.sql.Date sqlDate = new java.sql.Date(fDate.getTime());
-
-                    // Set parameters for both queries
-                    ps.setString(1, source);
-                    ps.setString(2, destination);
-                    ps.setString(3, fClass);
-                    ps.setDate(4, sqlDate);
-                    ps.setString(5, "Yes");
-                    ps.setInt(6, 1);
-
-                    ps1.setString(1, source);
-                    ps1.setString(2, destination);
-                    ps1.setString(3, fClass);
-                    ps1.setDate(4, sqlDate);
-                    ps1.setString(5, "Yes");
-                    ps1.setInt(6, 1);
-
-                    int rowCount = 0;
-
-                    // Execute the row count query
-                    ResultSet rs1 = ps1.executeQuery();
-                        
-                        if (rs1.next()) {
-                            rowCount = rs1.getInt("row_count"); // Retrieve row count as an integer
-                            no.setText(String.valueOf(rowCount));    // Convert integer to string and set it in the label
-                            System.out.println("Row count: " + rowCount);
-
-                            if (tp != null) {
-                                    for (int i = tp.length - 1; i >= 0; i--) {
-                                        if (tp[i] != null) {
-                                            tp[i].setVisible(rowCount > i);
-                                        }
-                                    }
-                                }
-
-                                noFlight.setVisible(rowCount < 1);
-                                
-                        }
-                        
-                        ResultSet rs = ps.executeQuery();
-                        
-                        if (rs.next()) {
-
-                        // Execute the main query for flight details
-                        
-
-                        // Check if there is a second row
-
-                        for (int i = 1; i <= rowCount; i++) {
-                            if (rs.absolute(i)) {  // Moves the cursor directly to row i
-                                System.out.println("Flight found on row " + i);
-                                 j=i-1;
-                        
-                        tp[j].setVisible(true);
-                        id[j].setText(rs.getString(1));
-                        nam[j].setText(rs.getString(2));
-                        frm[j].setText(rs.getString(3));
-                        to[j].setText(rs.getString(4));
-                        cl[j].setText(rs.getString(5));
-                        dl[j].setText(rs.getString(6));
-                        dt[j].setText(rs.getString(7));
-                        at[j].setText(rs.getString(8));
-                        ad[j].setText(rs.getString(9));
-                        st[j].setText(rs.getString(10));
-                        sNam[j].setText(rs.getString(11));
-                        bag[j].setText(rs.getString(12));
-                        ref[j].setText(rs.getString(13));
-                        tk[j].setText(rs.getString(14));
-        // --- Advice Logic Call ---
-predictFuturePricesAndAdvise(rs, j);
-
-                            }
-
-                        }
-                        
-                        
-                            
-                            rs.close();
-                            rs1.close();
-                            ps.close();
-                            ps1.close();
-                            con.close();
-                         }else {
-                             System.out.println("No flights found");
-                            // JOptionPane.showMessageDialog(null, "Something wrong");
-                                }
-
-                    } catch (HeadlessException | ClassNotFoundException | SQLException e) {
-                        JOptionPane.showMessageDialog(null, "An error occurred while searching for flights. Please try again.");
-                    }
-                }
-                else{
-                    try {
-                        int j = 0;
-            System.out.println("Running advice logic for ticket " + j);
-                        // Load MySQL JDBC Driver
-                        Class.forName("com.mysql.cj.jdbc.Driver");
-
-                        // Database Connection
-                        Connection con = DriverManager.getConnection("jdbc:mysql://localhost:3306/horizon", "root", "");
-
-                        // Prepare SQL queries
-                        String query = "SELECT * FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? AND `No_of_Stops` = ? ";
-                        String query1 = "SELECT COUNT(*) AS row_count FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? AND `No_of_Stops` = ?";
-
-                        PreparedStatement ps = con.prepareStatement(
-                            query,
-                            ResultSet.TYPE_SCROLL_INSENSITIVE,
-                            ResultSet.CONCUR_READ_ONLY
-                        );
-                        PreparedStatement ps1 = con.prepareStatement(query1);
-
-                        // Convert fDate to java.sql.Date if needed
-                        java.sql.Date sqlDate = new java.sql.Date(fDate.getTime());
-
-                        // Set parameters for both queries
-                        ps.setString(1, source);
-                        ps.setString(2, destination);
-                        ps.setString(3, fClass);
-                        ps.setDate(4, sqlDate);
-                        ps.setString(5, "1");
-
-                        ps1.setString(1, source);
-                        ps1.setString(2, destination);
-                        ps1.setString(3, fClass);
-                        ps1.setDate(4, sqlDate);
-                        ps1.setString(5, "1");
-
-                        int rowCount = 0;
-
-                        // Execute the row count query
-                        ResultSet rs1 = ps1.executeQuery();
-                        
-                        if (rs1.next()) {
-                            rowCount = rs1.getInt("row_count"); // Retrieve row count as an integer
-                            no.setText(String.valueOf(rowCount));    // Convert integer to string and set it in the label
-                            System.out.println("Row count: " + rowCount);
-
-                            if (tp != null) {
-                                    for (int i = tp.length - 1; i >= 0; i--) {
-                                        if (tp[i] != null) {
-                                            tp[i].setVisible(rowCount > i);
-                                        }
-                                    }
-                                }
-
-                                noFlight.setVisible(rowCount < 1);
-                                
-                        }
-                        
-                        ResultSet rs = ps.executeQuery();
-                        
-                        if (rs.next()) {
-
-                        // Execute the main query for flight details
-                        
-
-                        // Check if there is a second row
-
-                        for (int i = 1; i <= rowCount; i++) {
-                            if (rs.absolute(i)) {  // Moves the cursor directly to row i
-                                System.out.println("Flight found on row " + i);
-                                 j=i-1;
-                        
-                        tp[j].setVisible(true);
-                        id[j].setText(rs.getString(1));
-                        nam[j].setText(rs.getString(2));
-                        frm[j].setText(rs.getString(3));
-                        to[j].setText(rs.getString(4));
-                        cl[j].setText(rs.getString(5));
-                        dl[j].setText(rs.getString(6));
-                        dt[j].setText(rs.getString(7));
-                        at[j].setText(rs.getString(8));
-                        ad[j].setText(rs.getString(9));
-                        st[j].setText(rs.getString(10));
-                        sNam[j].setText(rs.getString(11));
-                        bag[j].setText(rs.getString(12));
-                        ref[j].setText(rs.getString(13));
-                        tk[j].setText(rs.getString(14));
-        // --- Advice Logic Call ---
-predictFuturePricesAndAdvise(rs, j);
-
-                            }
-
-                        }
-                        
-                        
-                            
-                            rs.close();
-                            rs1.close();
-                            ps.close();
-                            ps1.close();
-                            con.close();
-                         }else {
-                             System.out.println("No flights found");
-                             //JOptionPane.showMessageDialog(null, "Something wrong");
-                                }
-
-                        } catch (HeadlessException | ClassNotFoundException | SQLException e) {
-                            JOptionPane.showMessageDialog(null, "An error occurred while searching for flights. Please try again.");
-                        }
-                    }
-
+        refreshResults();
     }//GEN-LAST:event_stopCBActionPerformed
 
     private void nonStopCBActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_nonStopCBActionPerformed
-        // TODO add your handling code here:
-
-        if(nonRefundCB.isSelected()){
-            try {
-                int j = 0;
-            System.out.println("Running advice logic for ticket " + j);
-                // Load MySQL JDBC Driver
-                Class.forName("com.mysql.cj.jdbc.Driver");
-
-                // Database Connection
-                Connection con = DriverManager.getConnection("jdbc:mysql://localhost:3306/horizon", "root", "");
-
-                // Prepare SQL queries
-                String query = "SELECT * FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? AND `Refundability` = ? AND `No_of_Stops` = ?";
-                String query1 = "SELECT COUNT(*) AS row_count FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? AND `Refundability` = ? AND `No_of_Stops` = ?";
-
-                PreparedStatement ps = con.prepareStatement(
-                    query,
-                    ResultSet.TYPE_SCROLL_INSENSITIVE,
-                    ResultSet.CONCUR_READ_ONLY
-                );
-                PreparedStatement ps1 = con.prepareStatement(query1);
-
-                // Convert fDate to java.sql.Date if needed
-                java.sql.Date sqlDate = new java.sql.Date(fDate.getTime());
-
-                // Set parameters for both queries
-                ps.setString(1, source);
-                ps.setString(2, destination);
-                ps.setString(3, fClass);
-                ps.setDate(4, sqlDate);
-                ps.setString(5, "No");
-                ps.setInt(6, 0);
-
-                ps1.setString(1, source);
-                ps1.setString(2, destination);
-                ps1.setString(3, fClass);
-                ps1.setDate(4, sqlDate);
-                ps1.setString(5, "No");
-                ps1.setInt(6, 0);
-
-                int rowCount = 0;
-
-                // Execute the row count query
-                ResultSet rs1 = ps1.executeQuery();
-                        
-                        if (rs1.next()) {
-                            rowCount = rs1.getInt("row_count"); // Retrieve row count as an integer
-                            no.setText(String.valueOf(rowCount));    // Convert integer to string and set it in the label
-                            System.out.println("Row count: " + rowCount);
-
-                            if (tp != null) {
-                                    for (int i = tp.length - 1; i >= 0; i--) {
-                                        if (tp[i] != null) {
-                                            tp[i].setVisible(rowCount > i);
-                                        }
-                                    }
-                                }
-
-                                noFlight.setVisible(rowCount < 1);
-                                
-                        }
-                        
-                        ResultSet rs = ps.executeQuery();
-                        
-                        if (rs.next()) {
-
-                        // Execute the main query for flight details
-                        
-
-                        // Check if there is a second row
-
-                        for (int i = 1; i <= rowCount; i++) {
-                            if (rs.absolute(i)) {  // Moves the cursor directly to row i
-                                System.out.println("Flight found on row " + i);
-                                 j=i-1;
-                        
-                        tp[j].setVisible(true);
-                        id[j].setText(rs.getString(1));
-                        nam[j].setText(rs.getString(2));
-                        frm[j].setText(rs.getString(3));
-                        to[j].setText(rs.getString(4));
-                        cl[j].setText(rs.getString(5));
-                        dl[j].setText(rs.getString(6));
-                        dt[j].setText(rs.getString(7));
-                        at[j].setText(rs.getString(8));
-                        ad[j].setText(rs.getString(9));
-                        st[j].setText(rs.getString(10));
-                        sNam[j].setText(rs.getString(11));
-                        bag[j].setText(rs.getString(12));
-                        ref[j].setText(rs.getString(13));
-                        tk[j].setText(rs.getString(14));
-        // --- Advice Logic Call ---
-predictFuturePricesAndAdvise(rs, j);
-
-                            }
-
-                        }
-                        
-                        
-                            
-                            rs.close();
-                            rs1.close();
-                            ps.close();
-                            ps1.close();
-                            con.close();
-                         }else {
-                             System.out.println("No flights found");
-                             //JOptionPane.showMessageDialog(null, "Something wrong");
-                                }
-
-                } catch (HeadlessException | ClassNotFoundException | SQLException e) {
-                    JOptionPane.showMessageDialog(null, "An error occurred while searching for flights. Please try again.");
-                }
-
-            }else if(refundCB.isSelected()){
-                try {
-                    int j = 0;
-            System.out.println("Running advice logic for ticket " + j);
-                    // Load MySQL JDBC Driver
-                    Class.forName("com.mysql.cj.jdbc.Driver");
-
-                    // Database Connection
-                    Connection con = DriverManager.getConnection("jdbc:mysql://localhost:3306/horizon", "root", "");
-
-                    // Prepare SQL queries
-                    String query = "SELECT * FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? AND `Refundability` = ? AND `No_of_Stops` = ?";
-                    String query1 = "SELECT COUNT(*) AS row_count FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? AND `Refundability` = ? AND `No_of_Stops` = ?";
-
-                    PreparedStatement ps = con.prepareStatement(
-                        query,
-                        ResultSet.TYPE_SCROLL_INSENSITIVE,
-                        ResultSet.CONCUR_READ_ONLY
-                    );
-                    PreparedStatement ps1 = con.prepareStatement(query1);
-
-                    // Convert fDate to java.sql.Date if needed
-                    java.sql.Date sqlDate = new java.sql.Date(fDate.getTime());
-
-                    // Set parameters for both queries
-                    ps.setString(1, source);
-                    ps.setString(2, destination);
-                    ps.setString(3, fClass);
-                    ps.setDate(4, sqlDate);
-                    ps.setString(5, "Yes");
-                    ps.setInt(6, 0);
-
-                    ps1.setString(1, source);
-                    ps1.setString(2, destination);
-                    ps1.setString(3, fClass);
-                    ps1.setDate(4, sqlDate);
-                    ps1.setString(5, "Yes");
-                    ps1.setInt(6, 0);
-
-                    int rowCount = 0;
-
-                    // Execute the row count query
-                    ResultSet rs1 = ps1.executeQuery();
-                        
-                        if (rs1.next()) {
-                            rowCount = rs1.getInt("row_count"); // Retrieve row count as an integer
-                            no.setText(String.valueOf(rowCount));    // Convert integer to string and set it in the label
-                            System.out.println("Row count: " + rowCount);
-
-                            if (tp != null) {
-                                    for (int i = tp.length - 1; i >= 0; i--) {
-                                        if (tp[i] != null) {
-                                            tp[i].setVisible(rowCount > i);
-                                        }
-                                    }
-                                }
-
-                                noFlight.setVisible(rowCount < 1);
-                                
-                        }
-                        
-                        ResultSet rs = ps.executeQuery();
-                        
-                        if (rs.next()) {
-
-                        // Execute the main query for flight details
-                        
-
-                        // Check if there is a second row
-
-                        for (int i = 1; i <= rowCount; i++) {
-                            if (rs.absolute(i)) {  // Moves the cursor directly to row i
-                                System.out.println("Flight found on row " + i);
-                                  j=i-1;
-                        
-                        tp[j].setVisible(true);
-                        id[j].setText(rs.getString(1));
-                        nam[j].setText(rs.getString(2));
-                        frm[j].setText(rs.getString(3));
-                        to[j].setText(rs.getString(4));
-                        cl[j].setText(rs.getString(5));
-                        dl[j].setText(rs.getString(6));
-                        dt[j].setText(rs.getString(7));
-                        at[j].setText(rs.getString(8));
-                        ad[j].setText(rs.getString(9));
-                        st[j].setText(rs.getString(10));
-                        sNam[j].setText(rs.getString(11));
-                        bag[j].setText(rs.getString(12));
-                        ref[j].setText(rs.getString(13));
-                        tk[j].setText(rs.getString(14));
-        // --- Advice Logic Call ---
-predictFuturePricesAndAdvise(rs, j);
-
-                            }
-
-                        }
-                        
-                        
-                            
-                            rs.close();
-                            rs1.close();
-                            ps.close();
-                            ps1.close();
-                            con.close();
-                         }else {
-                             System.out.println("No flights found");
-                             //JOptionPane.showMessageDialog(null, "Something wrong");
-                                }
-
-                    } catch (HeadlessException | ClassNotFoundException | SQLException e) {
-                        JOptionPane.showMessageDialog(null, "An error occurred while searching for flights. Please try again.");
-                    }
-
-                }
-                else{
-                    try {
-                        int j = 0;
-            System.out.println("Running advice logic for ticket " + j);
-                        // Load MySQL JDBC Driver
-                        Class.forName("com.mysql.cj.jdbc.Driver");
-
-                        // Database Connection
-                        Connection con = DriverManager.getConnection("jdbc:mysql://localhost:3306/horizon", "root", "");
-
-                        // Prepare SQL queries
-                        String query = "SELECT * FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? AND `No_of_Stops` = ? ";
-                        String query1 = "SELECT COUNT(*) AS row_count FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? AND `No_of_Stops` = ?";
-
-                        PreparedStatement ps = con.prepareStatement(
-                            query,
-                            ResultSet.TYPE_SCROLL_INSENSITIVE,
-                            ResultSet.CONCUR_READ_ONLY
-                        );
-                        PreparedStatement ps1 = con.prepareStatement(query1);
-
-                        // Convert fDate to java.sql.Date if needed
-                        java.sql.Date sqlDate = new java.sql.Date(fDate.getTime());
-
-                        // Set parameters for both queries
-                        ps.setString(1, source);
-                        ps.setString(2, destination);
-                        ps.setString(3, fClass);
-                        ps.setDate(4, sqlDate);
-                        ps.setInt(5, 0);
-
-                        ps1.setString(1, source);
-                        ps1.setString(2, destination);
-                        ps1.setString(3, fClass);
-                        ps1.setDate(4, sqlDate);
-                        ps1.setInt(5, 0);
-
-                        int rowCount = 0;
-
-                        // Execute the row count query
-                        ResultSet rs1 = ps1.executeQuery();
-                        
-                        if (rs1.next()) {
-                            rowCount = rs1.getInt("row_count"); // Retrieve row count as an integer
-                            no.setText(String.valueOf(rowCount));    // Convert integer to string and set it in the label
-                            System.out.println("Row count: " + rowCount);
-
-                            if (tp != null) {
-                                    for (int i = tp.length - 1; i >= 0; i--) {
-                                        if (tp[i] != null) {
-                                            tp[i].setVisible(rowCount > i);
-                                        }
-                                    }
-                                }
-
-                                noFlight.setVisible(rowCount < 1);
-                                
-                        }
-                        
-                        ResultSet rs = ps.executeQuery();
-                        
-                        if (rs.next()) {
-
-                        // Execute the main query for flight details
-                        
-
-                        // Check if there is a second row
-
-                        for (int i = 1; i <= rowCount; i++) {
-                            if (rs.absolute(i)) {  // Moves the cursor directly to row i
-                                System.out.println("Flight found on row " + i);
-                                  j=i-1;
-                        
-                        tp[j].setVisible(true);
-                        id[j].setText(rs.getString(1));
-                        nam[j].setText(rs.getString(2));
-                        frm[j].setText(rs.getString(3));
-                        to[j].setText(rs.getString(4));
-                        cl[j].setText(rs.getString(5));
-                        dl[j].setText(rs.getString(6));
-                        dt[j].setText(rs.getString(7));
-                        at[j].setText(rs.getString(8));
-                        ad[j].setText(rs.getString(9));
-                        st[j].setText(rs.getString(10));
-                        sNam[j].setText(rs.getString(11));
-                        bag[j].setText(rs.getString(12));
-                        ref[j].setText(rs.getString(13));
-                        tk[j].setText(rs.getString(14));
-        // --- Advice Logic Call ---
-predictFuturePricesAndAdvise(rs, j);
-
-                            }
-
-                        }
-                        
-                        
-                            
-                            rs.close();
-                            rs1.close();
-                            ps.close();
-                            ps1.close();
-                            con.close();
-                         }else {
-                             System.out.println("No flights found");
-                             //JOptionPane.showMessageDialog(null, "Something wrong");
-                                }
-
-                        } catch (HeadlessException | ClassNotFoundException | SQLException e) {
-                            JOptionPane.showMessageDialog(null, "An error occurred while searching for flights. Please try again.");
-                        }
-
-                    }
-
+        refreshResults();
     }//GEN-LAST:event_nonStopCBActionPerformed
 
     private void refundCBActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_refundCBActionPerformed
-        // TODO add your handling code here:
-
-        if(nonStopCB.isSelected()){
-
-            try {
-                int j = 0;
-            System.out.println("Running advice logic for ticket " + j);
-                // Load MySQL JDBC Driver
-                Class.forName("com.mysql.cj.jdbc.Driver");
-
-                // Database Connection
-                Connection con = DriverManager.getConnection("jdbc:mysql://localhost:3306/horizon", "root", "");
-
-                // Prepare SQL queries
-                String query = "SELECT * FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? AND `Refundability` = ? AND `No_of_Stops` = ?";
-                String query1 = "SELECT COUNT(*) AS row_count FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? AND `Refundability` = ? AND `No_of_Stops` = ?";
-
-                PreparedStatement ps = con.prepareStatement(
-                    query,
-                    ResultSet.TYPE_SCROLL_INSENSITIVE,
-                    ResultSet.CONCUR_READ_ONLY
-                );
-                PreparedStatement ps1 = con.prepareStatement(query1);
-
-                // Convert fDate to java.sql.Date if needed
-                java.sql.Date sqlDate = new java.sql.Date(fDate.getTime());
-
-                // Set parameters for both queries
-                ps.setString(1, source);
-                ps.setString(2, destination);
-                ps.setString(3, fClass);
-                ps.setDate(4, sqlDate);
-                ps.setString(5, "Yes");
-                ps.setInt(6, 0);
-
-                ps1.setString(1, source);
-                ps1.setString(2, destination);
-                ps1.setString(3, fClass);
-                ps1.setDate(4, sqlDate);
-                ps1.setString(5, "Yes");
-                ps1.setInt(6, 0);
-
-                int rowCount = 0;
-
-                // Execute the row count query
-                ResultSet rs1 = ps1.executeQuery();
-                        
-                        if (rs1.next()) {
-                            rowCount = rs1.getInt("row_count"); // Retrieve row count as an integer
-                            no.setText(String.valueOf(rowCount));    // Convert integer to string and set it in the label
-                            System.out.println("Row count: " + rowCount);
-
-                            if (tp != null) {
-                                    for (int i = tp.length - 1; i >= 0; i--) {
-                                        if (tp[i] != null) {
-                                            tp[i].setVisible(rowCount > i);
-                                        }
-                                    }
-                                }
-
-                                noFlight.setVisible(rowCount < 1);
-                                
-                        }
-                        
-                        ResultSet rs = ps.executeQuery();
-                        
-                        if (rs.next()) {
-
-                        // Execute the main query for flight details
-                        
-
-                        // Check if there is a second row
-
-                        for (int i = 1; i <= rowCount; i++) {
-                            if (rs.absolute(i)) {  // Moves the cursor directly to row i
-                                System.out.println("Flight found on row " + i);
-                                  j=i-1;
-                        
-                        tp[j].setVisible(true);
-                        id[j].setText(rs.getString(1));
-                        nam[j].setText(rs.getString(2));
-                        frm[j].setText(rs.getString(3));
-                        to[j].setText(rs.getString(4));
-                        cl[j].setText(rs.getString(5));
-                        dl[j].setText(rs.getString(6));
-                        dt[j].setText(rs.getString(7));
-                        at[j].setText(rs.getString(8));
-                        ad[j].setText(rs.getString(9));
-                        st[j].setText(rs.getString(10));
-                        sNam[j].setText(rs.getString(11));
-                        bag[j].setText(rs.getString(12));
-                        ref[j].setText(rs.getString(13));
-                        tk[j].setText(rs.getString(14));
-        // --- Advice Logic Call ---
-predictFuturePricesAndAdvise(rs, j);
-
-                            }
-
-                        }
-                        
-                        
-                            
-                            rs.close();
-                            rs1.close();
-                            ps.close();
-                            ps1.close();
-                            con.close();
-                         }else {
-                             System.out.println("No flights found");
-                             //JOptionPane.showMessageDialog(null, "Something wrong");
-                                }
-
-                } catch (HeadlessException | ClassNotFoundException | SQLException e) {
-                    JOptionPane.showMessageDialog(null, "An error occurred while searching for flights. Please try again.");
-                }
-
-            }else if(stopCB.isSelected()){
-
-                try {
-                    int j = 0;
-            System.out.println("Running advice logic for ticket " + j);
-                    // Load MySQL JDBC Driver
-                    Class.forName("com.mysql.cj.jdbc.Driver");
-
-                    // Database Connection
-                    Connection con = DriverManager.getConnection("jdbc:mysql://localhost:3306/horizon", "root", "");
-
-                    // Prepare SQL queries
-                    String query = "SELECT * FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? AND `Refundability` = ? AND `No_of_Stops` = ?";
-                    String query1 = "SELECT COUNT(*) AS row_count FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? AND `Refundability` = ? AND `No_of_Stops` = ?";
-
-                    PreparedStatement ps = con.prepareStatement(
-                        query,
-                        ResultSet.TYPE_SCROLL_INSENSITIVE,
-                        ResultSet.CONCUR_READ_ONLY
-                    );
-                    PreparedStatement ps1 = con.prepareStatement(query1);
-
-                    // Convert fDate to java.sql.Date if needed
-                    java.sql.Date sqlDate = new java.sql.Date(fDate.getTime());
-
-                    // Set parameters for both queries
-                    ps.setString(1, source);
-                    ps.setString(2, destination);
-                    ps.setString(3, fClass);
-                    ps.setDate(4, sqlDate);
-                    ps.setString(5, "Yes");
-                    ps.setInt(6, 1);
-
-                    ps1.setString(1, source);
-                    ps1.setString(2, destination);
-                    ps1.setString(3, fClass);
-                    ps1.setDate(4, sqlDate);
-                    ps1.setString(5, "Yes");
-                    ps1.setInt(6, 1);
-
-                    int rowCount = 0;
-
-                    // Execute the row count query
-                    ResultSet rs1 = ps1.executeQuery();
-                        
-                        if (rs1.next()) {
-                            rowCount = rs1.getInt("row_count"); // Retrieve row count as an integer
-                            no.setText(String.valueOf(rowCount));    // Convert integer to string and set it in the label
-                            System.out.println("Row count: " + rowCount);
-
-                            if (tp != null) {
-                                    for (int i = tp.length - 1; i >= 0; i--) {
-                                        if (tp[i] != null) {
-                                            tp[i].setVisible(rowCount > i);
-                                        }
-                                    }
-                                }
-
-                                noFlight.setVisible(rowCount < 1);
-                                
-                        }
-                        
-                        ResultSet rs = ps.executeQuery();
-                        
-                        if (rs.next()) {
-
-                        // Execute the main query for flight details
-                        
-
-                        // Check if there is a second row
-
-                        for (int i = 1; i <= rowCount; i++) {
-                            if (rs.absolute(i)) {  // Moves the cursor directly to row i
-                                System.out.println("Flight found on row " + i);
-                                  j=i-1;
-                        
-                        tp[j].setVisible(true);
-                        id[j].setText(rs.getString(1));
-                        nam[j].setText(rs.getString(2));
-                        frm[j].setText(rs.getString(3));
-                        to[j].setText(rs.getString(4));
-                        cl[j].setText(rs.getString(5));
-                        dl[j].setText(rs.getString(6));
-                        dt[j].setText(rs.getString(7));
-                        at[j].setText(rs.getString(8));
-                        ad[j].setText(rs.getString(9));
-                        st[j].setText(rs.getString(10));
-                        sNam[j].setText(rs.getString(11));
-                        bag[j].setText(rs.getString(12));
-                        ref[j].setText(rs.getString(13));
-                        tk[j].setText(rs.getString(14));
-        // --- Advice Logic Call ---
-predictFuturePricesAndAdvise(rs, j);
-
-                            }
-
-                        }
-                        
-                        
-                            
-                            rs.close();
-                            rs1.close();
-                            ps.close();
-                            ps1.close();
-                            con.close();
-                         }else {
-                             System.out.println("No flights found");
-                            // JOptionPane.showMessageDialog(null, "Something wrong");
-                                }
-
-                    } catch (HeadlessException | ClassNotFoundException | SQLException e) {
-                        JOptionPane.showMessageDialog(null, "An error occurred while searching for flights. Please try again.");
-                    }
-
-                } else{
-
-                    try {
-                        int j = 0;
-            System.out.println("Running advice logic for ticket " + j);
-                        // Load MySQL JDBC Driver
-                        Class.forName("com.mysql.cj.jdbc.Driver");
-
-                        // Database Connection
-                        Connection con = DriverManager.getConnection("jdbc:mysql://localhost:3306/horizon", "root", "");
-
-                        // Prepare SQL queries
-                        String query = "SELECT * FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? AND `Refundability` = ? ";
-                        String query1 = "SELECT COUNT(*) AS row_count FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? AND `Refundability` = ?";
-
-                        PreparedStatement ps = con.prepareStatement(
-                            query,
-                            ResultSet.TYPE_SCROLL_INSENSITIVE,
-                            ResultSet.CONCUR_READ_ONLY
-                        );
-                        PreparedStatement ps1 = con.prepareStatement(query1);
-
-                        // Convert fDate to java.sql.Date if needed
-                        java.sql.Date sqlDate = new java.sql.Date(fDate.getTime());
-
-                        // Set parameters for both queries
-                        ps.setString(1, source);
-                        ps.setString(2, destination);
-                        ps.setString(3, fClass);
-                        ps.setDate(4, sqlDate);
-                        ps.setString(5, "Yes");
-
-                        ps1.setString(1, source);
-                        ps1.setString(2, destination);
-                        ps1.setString(3, fClass);
-                        ps1.setDate(4, sqlDate);
-                        ps1.setString(5, "Yes");
-
-                        int rowCount = 0;
-
-                        // Execute the row count query
-                        ResultSet rs1 = ps1.executeQuery();
-                        
-                        if (rs1.next()) {
-                            rowCount = rs1.getInt("row_count"); // Retrieve row count as an integer
-                            no.setText(String.valueOf(rowCount));    // Convert integer to string and set it in the label
-                            System.out.println("Row count: " + rowCount);
-
-                            if (tp != null) {
-                                    for (int i = tp.length - 1; i >= 0; i--) {
-                                        if (tp[i] != null) {
-                                            tp[i].setVisible(rowCount > i);
-                                        }
-                                    }
-                                }
-
-                                noFlight.setVisible(rowCount < 1);
-                                
-                        }
-                        
-                        ResultSet rs = ps.executeQuery();
-                        
-                        if (rs.next()) {
-
-                        // Execute the main query for flight details
-                        
-
-                        // Check if there is a second row
-
-                        for (int i = 1; i <= rowCount; i++) {
-                            if (rs.absolute(i)) {  // Moves the cursor directly to row i
-                                System.out.println("Flight found on row " + i);
-                                  j=i-1;
-                        
-                        tp[j].setVisible(true);
-                        id[j].setText(rs.getString(1));
-                        nam[j].setText(rs.getString(2));
-                        frm[j].setText(rs.getString(3));
-                        to[j].setText(rs.getString(4));
-                        cl[j].setText(rs.getString(5));
-                        dl[j].setText(rs.getString(6));
-                        dt[j].setText(rs.getString(7));
-                        at[j].setText(rs.getString(8));
-                        ad[j].setText(rs.getString(9));
-                        st[j].setText(rs.getString(10));
-                        sNam[j].setText(rs.getString(11));
-                        bag[j].setText(rs.getString(12));
-                        ref[j].setText(rs.getString(13));
-                        tk[j].setText(rs.getString(14));
-        // --- Advice Logic Call ---
-predictFuturePricesAndAdvise(rs, j);
-
-                            }
-
-                        }
-                        
-                        
-                            
-                            rs.close();
-                            rs1.close();
-                            ps.close();
-                            ps1.close();
-                            con.close();
-                         }else {
-                             System.out.println("No flights found");
-                            // JOptionPane.showMessageDialog(null, "Something wrong");
-                                }
-
-                        } catch (HeadlessException | ClassNotFoundException | SQLException e) {
-                            JOptionPane.showMessageDialog(null, "An error occurred while searching for flights. Please try again.");
-                        }
-
-                    }
-
+        refreshResults();
     }//GEN-LAST:event_refundCBActionPerformed
 
     private void nonRefundCBActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_nonRefundCBActionPerformed
-
-        if(nonStopCB.isSelected()){
-
-            try {
-                int j = 0;
-            System.out.println("Running advice logic for ticket " + j);
-                // Load MySQL JDBC Driver
-                Class.forName("com.mysql.cj.jdbc.Driver");
-
-                // Database Connection
-                Connection con = DriverManager.getConnection("jdbc:mysql://localhost:3306/horizon", "root", "");
-
-                // Prepare SQL queries
-                String query = "SELECT * FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? AND `Refundability` = ? AND `No_of_Stops` = ?";
-                String query1 = "SELECT COUNT(*) AS row_count FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? AND `Refundability` = ? AND `No_of_Stops` = ?";
-
-                PreparedStatement ps = con.prepareStatement(
-                    query,
-                    ResultSet.TYPE_SCROLL_INSENSITIVE,
-                    ResultSet.CONCUR_READ_ONLY
-                );
-                PreparedStatement ps1 = con.prepareStatement(query1);
-
-                // Convert fDate to java.sql.Date if needed
-                java.sql.Date sqlDate = new java.sql.Date(fDate.getTime());
-
-                // Set parameters for both queries
-                ps.setString(1, source);
-                ps.setString(2, destination);
-                ps.setString(3, fClass);
-                ps.setDate(4, sqlDate);
-                ps.setString(5, "No");
-                ps.setInt(6, 0);
-
-                ps1.setString(1, source);
-                ps1.setString(2, destination);
-                ps1.setString(3, fClass);
-                ps1.setDate(4, sqlDate);
-                ps1.setString(5, "No");
-                ps1.setInt(6, 0);
-
-                int rowCount = 0;
-
-                // Execute the row count query
-                ResultSet rs1 = ps1.executeQuery();
-                        
-                        if (rs1.next()) {
-                            rowCount = rs1.getInt("row_count"); // Retrieve row count as an integer
-                            no.setText(String.valueOf(rowCount));    // Convert integer to string and set it in the label
-                            System.out.println("Row count: " + rowCount);
-
-                            if (tp != null) {
-                                    for (int i = tp.length - 1; i >= 0; i--) {
-                                        if (tp[i] != null) {
-                                            tp[i].setVisible(rowCount > i);
-                                        }
-                                    }
-                                }
-
-                                noFlight.setVisible(rowCount < 1);
-                                
-                        }
-                        
-                        ResultSet rs = ps.executeQuery();
-                        
-                        if (rs.next()) {
-
-                        // Execute the main query for flight details
-                        
-
-                        // Check if there is a second row
-
-                        for (int i = 1; i <= rowCount; i++) {
-                            if (rs.absolute(i)) {  // Moves the cursor directly to row i
-                                System.out.println("Flight found on row " + i);
-                                  j=i-1;
-                        
-                        tp[j].setVisible(true);
-                        id[j].setText(rs.getString(1));
-                        nam[j].setText(rs.getString(2));
-                        frm[j].setText(rs.getString(3));
-                        to[j].setText(rs.getString(4));
-                        cl[j].setText(rs.getString(5));
-                        dl[j].setText(rs.getString(6));
-                        dt[j].setText(rs.getString(7));
-                        at[j].setText(rs.getString(8));
-                        ad[j].setText(rs.getString(9));
-                        st[j].setText(rs.getString(10));
-                        sNam[j].setText(rs.getString(11));
-                        bag[j].setText(rs.getString(12));
-                        ref[j].setText(rs.getString(13));
-                        tk[j].setText(rs.getString(14));
-        // --- Advice Logic Call ---
-predictFuturePricesAndAdvise(rs, j);
-
-                            }
-
-                        }
-                        
-                        
-                            
-                            rs.close();
-                            rs1.close();
-                            ps.close();
-                            ps1.close();
-                            con.close();
-                         }else {
-                             System.out.println("No flights found");
-                            // JOptionPane.showMessageDialog(null, "Something wrong");
-                                }
-
-                } catch (HeadlessException | ClassNotFoundException | SQLException e) {
-                    JOptionPane.showMessageDialog(null, "An error occurred while searching for flights. Please try again.");
-                }
-
-            } else if(stopCB.isSelected()){
-
-                try {
-                    int j = 0;
-            System.out.println("Running advice logic for ticket " + j);
-                    // Load MySQL JDBC Driver
-                    Class.forName("com.mysql.cj.jdbc.Driver");
-
-                    // Database Connection
-                    Connection con = DriverManager.getConnection("jdbc:mysql://localhost:3306/horizon", "root", "");
-
-                    // Prepare SQL queries
-                    String query = "SELECT * FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? AND `Refundability` = ? AND `No_of_Stops` = ?";
-                    String query1 = "SELECT COUNT(*) AS row_count FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? AND `Refundability` = ? AND `No_of_Stops` = ?";
-
-                    PreparedStatement ps = con.prepareStatement(
-                        query,
-                        ResultSet.TYPE_SCROLL_INSENSITIVE,
-                        ResultSet.CONCUR_READ_ONLY
-                    );
-                    PreparedStatement ps1 = con.prepareStatement(query1);
-
-                    // Convert fDate to java.sql.Date if needed
-                    java.sql.Date sqlDate = new java.sql.Date(fDate.getTime());
-
-                    // Set parameters for both queries
-                    ps.setString(1, source);
-                    ps.setString(2, destination);
-                    ps.setString(3, fClass);
-                    ps.setDate(4, sqlDate);
-                    ps.setString(5, "No");
-                    ps.setInt(6, 1);
-
-                    ps1.setString(1, source);
-                    ps1.setString(2, destination);
-                    ps1.setString(3, fClass);
-                    ps1.setDate(4, sqlDate);
-                    ps1.setString(5, "No");
-                    ps1.setInt(6, 1);
-
-                    int rowCount = 0;
-
-                    // Execute the row count query
-                    ResultSet rs1 = ps1.executeQuery();
-                        
-                        if (rs1.next()) {
-                            rowCount = rs1.getInt("row_count"); // Retrieve row count as an integer
-                            no.setText(String.valueOf(rowCount));    // Convert integer to string and set it in the label
-                            System.out.println("Row count: " + rowCount);
-
-                            if (tp != null) {
-                                    for (int i = tp.length - 1; i >= 0; i--) {
-                                        if (tp[i] != null) {
-                                            tp[i].setVisible(rowCount > i);
-                                        }
-                                    }
-                                }
-
-                                noFlight.setVisible(rowCount < 1);
-                                
-                        }
-                        
-                        ResultSet rs = ps.executeQuery();
-                        
-                        if (rs.next()) {
-
-                        // Execute the main query for flight details
-                        
-
-                        // Check if there is a second row
-
-                        for (int i = 1; i <= rowCount; i++) {
-                            if (rs.absolute(i)) {  // Moves the cursor directly to row i
-                                System.out.println("Flight found on row " + i);
-                                  j=i-1;
-                        
-                        tp[j].setVisible(true);
-                        id[j].setText(rs.getString(1));
-                        nam[j].setText(rs.getString(2));
-                        frm[j].setText(rs.getString(3));
-                        to[j].setText(rs.getString(4));
-                        cl[j].setText(rs.getString(5));
-                        dl[j].setText(rs.getString(6));
-                        dt[j].setText(rs.getString(7));
-                        at[j].setText(rs.getString(8));
-                        ad[j].setText(rs.getString(9));
-                        st[j].setText(rs.getString(10));
-                        sNam[j].setText(rs.getString(11));
-                        bag[j].setText(rs.getString(12));
-                        ref[j].setText(rs.getString(13));
-                        tk[j].setText(rs.getString(14));
-        // --- Advice Logic Call ---
-predictFuturePricesAndAdvise(rs, j);
-
-                            }
-
-                        }
-                        
-                        
-                            
-                            rs.close();
-                            rs1.close();
-                            ps.close();
-                            ps1.close();
-                            con.close();
-                         }else {
-                             System.out.println("No flights found");
-                             //JOptionPane.showMessageDialog(null, "Something wrong");
-                                }
-
-                    } catch (HeadlessException | ClassNotFoundException | SQLException e) {
-                        JOptionPane.showMessageDialog(null, "An error occurred while searching for flights. Please try again.");
-                    }
-                }else{
-
-                    try { 
-                        int j = 0;
-            System.out.println("Running advice logic for ticket " + j);
-                        // Load MySQL JDBC Driver
-                        Class.forName("com.mysql.cj.jdbc.Driver");
-
-                        // Database Connection
-                        Connection con = DriverManager.getConnection("jdbc:mysql://localhost:3306/horizon", "root", "");
-
-                        // Prepare SQL queries
-                        String query = "SELECT * FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? AND `Refundability` = ? ";
-                        String query1 = "SELECT COUNT(*) AS row_count FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? AND `Refundability` = ?";
-
-                        PreparedStatement ps = con.prepareStatement(
-                            query,
-                            ResultSet.TYPE_SCROLL_INSENSITIVE,
-                            ResultSet.CONCUR_READ_ONLY
-                        );
-                        PreparedStatement ps1 = con.prepareStatement(query1);
-
-                        // Convert fDate to java.sql.Date if needed
-                        java.sql.Date sqlDate = new java.sql.Date(fDate.getTime());
-
-                        // Set parameters for both queries
-                        ps.setString(1, source);
-                        ps.setString(2, destination);
-                        ps.setString(3, fClass);
-                        ps.setDate(4, sqlDate);
-                        ps.setString(5, "No");
-
-                        ps1.setString(1, source);
-                        ps1.setString(2, destination);
-                        ps1.setString(3, fClass);
-                        ps1.setDate(4, sqlDate);
-                        ps1.setString(5, "No");
-
-                        int rowCount = 0;
-
-                        // Execute the row count query
-                        ResultSet rs1 = ps1.executeQuery();
-                        
-                        if (rs1.next()) {
-                            rowCount = rs1.getInt("row_count"); // Retrieve row count as an integer
-                            no.setText(String.valueOf(rowCount));    // Convert integer to string and set it in the label
-                            System.out.println("Row count: " + rowCount);
-
-                            if (tp != null) {
-                                    for (int i = tp.length - 1; i >= 0; i--) {
-                                        if (tp[i] != null) {
-                                            tp[i].setVisible(rowCount > i);
-                                        }
-                                    }
-                                }
-
-                                noFlight.setVisible(rowCount < 1);
-                                
-                        }
-                        
-                        ResultSet rs = ps.executeQuery();
-                        
-                        if (rs.next()) {
-
-                        // Execute the main query for flight details
-                        
-
-                        // Check if there is a second row
-
-                        for (int i = 1; i <= rowCount; i++) {
-                            if (rs.absolute(i)) {  // Moves the cursor directly to row i
-                                System.out.println("Flight found on row " + i);
-                                  j=i-1;
-                        
-                        tp[j].setVisible(true);
-                        id[j].setText(rs.getString(1));
-                        nam[j].setText(rs.getString(2));
-                        frm[j].setText(rs.getString(3));
-                        to[j].setText(rs.getString(4));
-                        cl[j].setText(rs.getString(5));
-                        dl[j].setText(rs.getString(6));
-                        dt[j].setText(rs.getString(7));
-                        at[j].setText(rs.getString(8));
-                        ad[j].setText(rs.getString(9));
-                        st[j].setText(rs.getString(10));
-                        sNam[j].setText(rs.getString(11));
-                        bag[j].setText(rs.getString(12));
-                        ref[j].setText(rs.getString(13));
-                        tk[j].setText(rs.getString(14));
-        // --- Advice Logic Call ---
-predictFuturePricesAndAdvise(rs, j);
-
-                            }
-
-                        }
-                        
-                        
-                            
-                            rs.close();
-                            rs1.close();
-                            ps.close();
-                            ps1.close();
-                            con.close();
-                         }else {
-                             System.out.println("No flights found");
-                             //JOptionPane.showMessageDialog(null, "Something wrong");
-                                }
-
-                        } catch (HeadlessException | ClassNotFoundException | SQLException e) {
-                            JOptionPane.showMessageDialog(null, "An error occurred while searching for flights. Please try again.");
-                        }
-
-                    }
-
+        refreshResults();
     }//GEN-LAST:event_nonRefundCBActionPerformed
 
-    private void showBtnActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_showBtnActionPerformed
-        // TODO add your handling code here:
-        
-        buttonGroup1.clearSelection();
-        buttonGroup2.clearSelection();
-        buttonGroup3.clearSelection();
-        nonRefundCB.setSelected(false);
-        refundCB.setSelected(false);
-        nonStopCB.setSelected(false);
-        stopCB.setSelected(false);
-        time00.setSelected(false);
-        time06.setSelected(false);
-        time12.setSelected(false);
-        time18.setSelected(false);
-        
-        noFlight.setVisible(false);
-
-        try {
-            int j = 0;
-            System.out.println("Running advice logic for ticket " + j);
-
-            // Load MySQL JDBC Driver
-            Class.forName("com.mysql.cj.jdbc.Driver");
-
-            // Database Connection
-            Connection con = DriverManager.getConnection("jdbc:mysql://localhost:3306/horizon", "root", "");
-
-            // Prepare SQL queries
-            String query = "SELECT * FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ?";
-            String query1 = "SELECT COUNT(*) AS row_count FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ?";
-
-            PreparedStatement ps = con.prepareStatement(
-                query,
-                ResultSet.TYPE_SCROLL_INSENSITIVE,
-                ResultSet.CONCUR_READ_ONLY
-            );
-            PreparedStatement ps1 = con.prepareStatement(query1);
-
-            // Convert fDate to java.sql.Date if needed
-            java.sql.Date sqlDate = new java.sql.Date(fDate.getTime());
-
-            // Set parameters for both queries
-            ps.setString(1, source);
-            ps.setString(2, destination);
-            ps.setString(3, fClass);
-            ps.setDate(4, sqlDate);
-
-            ps1.setString(1, source);
-            ps1.setString(2, destination);
-            ps1.setString(3, fClass);
-            ps1.setDate(4, sqlDate);
-
-            int rowCount = 0;
-
-            // Execute the row count query
-            ResultSet rs1 = ps1.executeQuery();
-                        
-                        if (rs1.next()) {
-                            rowCount = rs1.getInt("row_count"); // Retrieve row count as an integer
-                            no.setText(String.valueOf(rowCount));    // Convert integer to string and set it in the label
-                            System.out.println("Row count: " + rowCount);
-
-                            if (tp != null) {
-                                    for (int i = tp.length - 1; i >= 0; i--) {
-                                        if (tp[i] != null) {
-                                            tp[i].setVisible(rowCount > i);
-                                        }
-                                    }
-                                }
-
-                                noFlight.setVisible(rowCount < 1);
-                                
-                        }
-                        
-                        ResultSet rs = ps.executeQuery();
-                        
-                        if (rs.next()) {
-
-                        // Execute the main query for flight details
-                        
-
-                        // Check if there is a second row
-
-                        for (int i = 1; i <= rowCount; i++) {
-                            if (rs.absolute(i)) {  // Moves the cursor directly to row i
-                                System.out.println("Flight found on row " + i);
-                                  j=i-1;
-                        
-                        tp[j].setVisible(true);
-                        id[j].setText(rs.getString(1));
-                        nam[j].setText(rs.getString(2));
-                        frm[j].setText(rs.getString(3));
-                        to[j].setText(rs.getString(4));
-                        cl[j].setText(rs.getString(5));
-                        dl[j].setText(rs.getString(6));
-                        dt[j].setText(rs.getString(7));
-                        at[j].setText(rs.getString(8));
-                        ad[j].setText(rs.getString(9));
-                        st[j].setText(rs.getString(10));
-                        sNam[j].setText(rs.getString(11));
-                        bag[j].setText(rs.getString(12));
-                        ref[j].setText(rs.getString(13));
-                        tk[j].setText(rs.getString(14));
-                        
-                        String fid = rs.getString(1);
-                        id[j].setText(fid);
-                        flightID[j] = Integer.parseInt(fid); // Store numeric flight ID
-
-                        
-        // --- Advice Logic Call ---
-predictFuturePricesAndAdvise(rs, j);
-
-                            }
-
-                        }
-                        
-                        
-                            
-                            rs.close();
-                            rs1.close();
-                            ps.close();
-                            ps1.close();
-                            con.close();
-                         }else {
-                             System.out.println("No flights found");
-                           //  JOptionPane.showMessageDialog(null, "Something wrong");
-                                }
-
-            } catch (HeadlessException | ClassNotFoundException | SQLException e) {
-                JOptionPane.showMessageDialog(null, "An error occurred while searching for flights. Please try again.");
-            }
-
-    }//GEN-LAST:event_showBtnActionPerformed
-
-    
-    private void showBookingSummaryDialog(String priceText, String username, int flightId) {
-    AtomicInteger qty = new AtomicInteger(1);
-    AtomicReference<Double> total = new AtomicReference<>(0.0);
-
-    try {
-        double baseFare = Double.parseDouble(priceText.replace(" BDT", ""));
-        double convenienceFee = baseFare * 0.03;
-
-        // Dialog setup...
-        JDialog dialog = new JDialog(this, "Booking Summary", true);
-        dialog.setSize(420, 320);
-        dialog.setLayout(new BorderLayout());
-        dialog.setLocationRelativeTo(this);
-
-        JPanel contentPanel = new JPanel(new GridBagLayout());
-        contentPanel.setBorder(BorderFactory.createTitledBorder(
-            BorderFactory.createLineBorder(new Color(70, 130, 180), 2, true),
-            "Ticket Price Details",
-            TitledBorder.LEFT,
-            TitledBorder.TOP,
-            new Font("Segoe UI", Font.BOLD, 16),
-            new Color(30, 30, 30)
-        ));
-        contentPanel.setBackground(new Color(250, 250, 255));
-
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(10, 20, 10, 20);
-        gbc.anchor = GridBagConstraints.WEST;
-
-        Font labelFont = new Font("Segoe UI", Font.PLAIN, 14);
-        Font valueFont = new Font("Segoe UI", Font.BOLD, 14);
-
-        // Add Labels and Spinner similar to your original code
-        // Base Fare
-        gbc.gridx = 0; gbc.gridy = 0;
-        contentPanel.add(new JLabel("Base Fare:") {{ setFont(labelFont); }}, gbc);
-        gbc.gridx = 1;
-        JLabel baseFareLabel = new JLabel(String.format("%.2f BDT", baseFare));
-        baseFareLabel.setFont(valueFont);
-        contentPanel.add(baseFareLabel, gbc);
-
-        // Convenience Fee
-        gbc.gridx = 0; gbc.gridy++;
-        contentPanel.add(new JLabel("Convenience Fee (3%):") {{ setFont(labelFont); }}, gbc);
-        gbc.gridx = 1;
-        JLabel feeLabel = new JLabel(String.format("%.2f BDT", convenienceFee));
-        feeLabel.setFont(valueFont);
-        contentPanel.add(feeLabel, gbc);
-
-        // Number of Tickets
-        gbc.gridx = 0; gbc.gridy++;
-        contentPanel.add(new JLabel("Number of Tickets:") {{ setFont(labelFont); }}, gbc);
-        gbc.gridx = 1;
-        SpinnerNumberModel spinnerModel = new SpinnerNumberModel(1, 1, 4, 1);
-        JSpinner ticketSpinner = new JSpinner(spinnerModel);
-        ((JSpinner.DefaultEditor) ticketSpinner.getEditor()).getTextField().setFont(valueFont);
-        contentPanel.add(ticketSpinner, gbc);
-
-        // Total Price
-        gbc.gridx = 0; gbc.gridy++;
-        contentPanel.add(new JLabel("Total Price:") {{ setFont(labelFont); }}, gbc);
-        gbc.gridx = 1;
-        JLabel totalLabel = new JLabel();
-        totalLabel.setFont(new Font("Segoe UI", Font.BOLD, 15));
-        totalLabel.setForeground(new Color(0, 102, 204));
-        contentPanel.add(totalLabel, gbc);
-
-        // Update total price logic
-        Runnable updateTotal = () -> {
-            int count = (int) ticketSpinner.getValue();
-            qty.set(count);
-            double calculatedTotal = (baseFare + convenienceFee) * count;
-            total.set(calculatedTotal);
-            totalLabel.setText(String.format("%.2f BDT", calculatedTotal));
-        };
-
-        updateTotal.run();
-        ticketSpinner.addChangeListener(e -> updateTotal.run());
-
-        // Buy Button Panel
-        JPanel buttonPanel = new JPanel();
-        buttonPanel.setBackground(new Color(240, 248, 255));
-
-        JButton buyBtn = new JButton("Buy Now");
-        buyBtn.setFocusPainted(false);
-        buyBtn.setBackground(new Color(0, 153, 76));
-        buyBtn.setForeground(Color.WHITE);
-        buyBtn.setFont(new Font("Segoe UI", Font.BOLD, 14));
-        buyBtn.setPreferredSize(new Dimension(100, 35));
-
-        buyBtn.addActionListener(e -> {
-            try (Connection con = DriverManager.getConnection("jdbc:mysql://localhost:3306/horizon", "root", "");
-                 PreparedStatement pst = con.prepareStatement(
-                    "INSERT INTO Bookings (Username, Flight_ID, No_of_tickets, Total_price) VALUES (?, ?, ?, ?)")) {
-
-                pst.setString(1, username);
-                pst.setInt(2, flightId);
-                pst.setInt(3, qty.get());
-                pst.setDouble(4, total.get());
-
-                pst.executeUpdate();
-
-                JOptionPane.showMessageDialog(this, "Booking Successful!");
-                dialog.dispose();
-            } catch (SQLException ex) {
-                ex.printStackTrace();
-                JOptionPane.showMessageDialog(this, "Booking Failed: " + ex.getMessage());
-            }
-        });
-
-        buttonPanel.add(buyBtn);
-
-        dialog.add(contentPanel, BorderLayout.CENTER);
-        dialog.add(buttonPanel, BorderLayout.SOUTH);
-        dialog.setVisible(true);
-
-    } catch (Exception e) {
-        e.printStackTrace();
-        JOptionPane.showMessageDialog(this, "Error processing ticket price.", "Error", JOptionPane.ERROR_MESSAGE);
-    }
-}
-
-    
-    
-    private void selectBtnMouseClicked(java.awt.event.MouseEvent evt) {
-        showBookingSummaryDialog(price.getText(), username, flightID[0]);
-}
-//GEN-LAST:event_selectBtnMouseClicked
-
-    private void clearBtnActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_clearBtnActionPerformed
-        // TODO add your handling code here:
-        buttonGroup1.clearSelection();
-        buttonGroup2.clearSelection();
-        buttonGroup3.clearSelection();
-        nonRefundCB.setSelected(false);
-        refundCB.setSelected(false);
-        nonStopCB.setSelected(false);
-        stopCB.setSelected(false);
-        time00.setSelected(false);
-        time06.setSelected(false);
-        time12.setSelected(false);
-        time18.setSelected(false);
-        
-        
-        try {
-            int j = 0;
-            System.out.println("Running advice logic for ticket " + j);
-
-            // Load MySQL JDBC Driver
-            Class.forName("com.mysql.cj.jdbc.Driver");
-
-            // Database Connection
-            Connection con = DriverManager.getConnection("jdbc:mysql://localhost:3306/horizon", "root", "");
-
-            // Prepare SQL queries
-            String query = "SELECT * FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ?";
-            String query1 = "SELECT COUNT(*) AS row_count FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ?";
-
-            PreparedStatement ps = con.prepareStatement(
-                query,
-                ResultSet.TYPE_SCROLL_INSENSITIVE,
-                ResultSet.CONCUR_READ_ONLY
-            );
-            PreparedStatement ps1 = con.prepareStatement(query1);
-
-            // Convert fDate to java.sql.Date if needed
-            java.sql.Date sqlDate = new java.sql.Date(fDate.getTime());
-
-            // Set parameters for both queries
-            ps.setString(1, source);
-            ps.setString(2, destination);
-            ps.setString(3, fClass);
-            ps.setDate(4, sqlDate);
-
-            ps1.setString(1, source);
-            ps1.setString(2, destination);
-            ps1.setString(3, fClass);
-            ps1.setDate(4, sqlDate);
-
-            int rowCount = 0;
-
-            // Execute the row count query
-            ResultSet rs1 = ps1.executeQuery();
-                        
-                        if (rs1.next()) {
-                            rowCount = rs1.getInt("row_count"); // Retrieve row count as an integer
-                            no.setText(String.valueOf(rowCount));    // Convert integer to string and set it in the label
-                            System.out.println("Row count: " + rowCount);
-
-                            if (tp != null) {
-                                    for (int i = tp.length - 1; i >= 0; i--) {
-                                        if (tp[i] != null) {
-                                            tp[i].setVisible(rowCount > i);
-                                        }
-                                    }
-                                }
-
-                                noFlight.setVisible(rowCount < 1);
-                                
-                        }
-                        
-                        ResultSet rs = ps.executeQuery();
-                        
-                        if (rs.next()) {
-
-                        // Execute the main query for flight details
-                        
-
-                        // Check if there is a second row
-
-                        for (int i = 1; i <= rowCount; i++) {
-                            if (rs.absolute(i)) {  // Moves the cursor directly to row i
-                                System.out.println("Flight found on row " + i);
-                                  j=i-1;
-                        
-                        tp[j].setVisible(true);
-                        id[j].setText(rs.getString(1));
-                        nam[j].setText(rs.getString(2));
-                        frm[j].setText(rs.getString(3));
-                        to[j].setText(rs.getString(4));
-                        cl[j].setText(rs.getString(5));
-                        dl[j].setText(rs.getString(6));
-                        dt[j].setText(rs.getString(7));
-                        at[j].setText(rs.getString(8));
-                        ad[j].setText(rs.getString(9));
-                        st[j].setText(rs.getString(10));
-                        sNam[j].setText(rs.getString(11));
-                        bag[j].setText(rs.getString(12));
-                        ref[j].setText(rs.getString(13));
-                        tk[j].setText(rs.getString(14));
-        // --- Advice Logic Call ---
-predictFuturePricesAndAdvise(rs, j);
-
-                            }
-
-                        }
-                        
-                        
-                            
-                            rs.close();
-                            rs1.close();
-                            ps.close();
-                            ps1.close();
-                            con.close();
-                         }else {
-                             System.out.println("No flights found");
-                             //JOptionPane.showMessageDialog(null, "Something wrong");
-                                }
-
-            } catch (HeadlessException | ClassNotFoundException | SQLException e) {
-                JOptionPane.showMessageDialog(null, "An error occurred while searching for flights. Please try again.");
-            }
-        
-    }//GEN-LAST:event_clearBtnActionPerformed
-
     private void time00ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_time00ActionPerformed
-        // TODO add your handling code here:
-        try {
-            int j = 0;
-            System.out.println("Running advice logic for ticket " + j);
-                        // Load MySQL JDBC Driver
-                        Class.forName("com.mysql.cj.jdbc.Driver");
-
-                        // Database Connection
-                        Connection con = DriverManager.getConnection("jdbc:mysql://localhost:3306/horizon", "root", "");
-
-                        // Prepare SQL queries
-                 String query = "SELECT * FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? AND `Departure_Time` BETWEEN ? AND ?";
-                 String query1 = "SELECT COUNT(*) AS row_count FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? AND `Departure_Time` BETWEEN ? AND ?";
-                 
-                 PreparedStatement ps = con.prepareStatement(
-                         query,
-                         ResultSet.TYPE_SCROLL_INSENSITIVE,
-                         ResultSet.CONCUR_READ_ONLY
-                 );
-                 PreparedStatement ps1 = con.prepareStatement(query1);
-                 
-                 // Convert fDate to java.sql.Date if needed
-                 java.sql.Date sqlDate = new java.sql.Date(fDate.getTime());
-                 
-                 // Set parameters for both queries
-                 ps.setString(1, source);
-                 ps.setString(2, destination);
-                 ps.setString(3, fClass);
-                 ps.setDate(4, sqlDate); 
-                 ps.setTime(5, java.sql.Time.valueOf("00:00:00"));  // Start of time range
-                 ps.setTime(6, java.sql.Time.valueOf("05:59:59"));  // End of time range
-                 
-                 ps1.setString(1, source);
-                 ps1.setString(2, destination);
-                 ps1.setString(3, fClass);
-                 ps1.setDate(4, sqlDate);
-                 ps1.setTime(5, java.sql.Time.valueOf("00:00:00"));  // Start of time range
-                 ps1.setTime(6, java.sql.Time.valueOf("05:59:59"));  // End of time range
-                 
-                 int rowCount = 0;
-
-
-                        // Execute the row count query
-                        ResultSet rs1 = ps1.executeQuery();
-                        
-                        if (rs1.next()) {
-                            rowCount = rs1.getInt("row_count"); // Retrieve row count as an integer
-                            no.setText(String.valueOf(rowCount));    // Convert integer to string and set it in the label
-                            System.out.println("Row count: " + rowCount);
-
-                            if (tp != null) {
-                                    for (int i = tp.length - 1; i >= 0; i--) {
-                                        if (tp[i] != null) {
-                                            tp[i].setVisible(rowCount > i);
-                                        }
-                                    }
-                                }
-
-                                noFlight.setVisible(rowCount < 1);
-                                
-                        }
-                        
-                        ResultSet rs = ps.executeQuery();
-                        
-                        if (rs.next()) {
-
-                        // Execute the main query for flight details
-                        
-
-                        // Check if there is a second row
-
-                        for (int i = 1; i <= rowCount; i++) {
-                            if (rs.absolute(i)) {  // Moves the cursor directly to row i
-                                System.out.println("Flight found on row " + i);
-                                  j=i-1;
-                        
-                        tp[j].setVisible(true);
-                        id[j].setText(rs.getString(1));
-                        nam[j].setText(rs.getString(2));
-                        frm[j].setText(rs.getString(3));
-                        to[j].setText(rs.getString(4));
-                        cl[j].setText(rs.getString(5));
-                        dl[j].setText(rs.getString(6));
-                        dt[j].setText(rs.getString(7));
-                        at[j].setText(rs.getString(8));
-                        ad[j].setText(rs.getString(9));
-                        st[j].setText(rs.getString(10));
-                        sNam[j].setText(rs.getString(11));
-                        bag[j].setText(rs.getString(12));
-                        ref[j].setText(rs.getString(13));
-                        tk[j].setText(rs.getString(14));
-        // --- Advice Logic Call ---
-predictFuturePricesAndAdvise(rs, j);
-
-                            }
-
-                        }
-                        
-                        
-                            
-                            rs.close();
-                            rs1.close();
-                            ps.close();
-                            ps1.close();
-                            con.close();
-                         }else {
-                             System.out.println("No flights found");
-                            // JOptionPane.showMessageDialog(null, "Something wrong");
-                                }
-
-                        } catch (HeadlessException | ClassNotFoundException | SQLException e) {
-                            JOptionPane.showMessageDialog(null, "An error occurred while searching for flights. Please try again.");
-                        }
+        refreshResults();
     }//GEN-LAST:event_time00ActionPerformed
 
     private void time06ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_time06ActionPerformed
-        // TODO add your handling code here:
-        try {
-            int j = 0;
-            System.out.println("Running advice logic for ticket " + j);
-                        // Load MySQL JDBC Driver
-                        Class.forName("com.mysql.cj.jdbc.Driver");
-
-                        // Database Connection
-                        Connection con = DriverManager.getConnection("jdbc:mysql://localhost:3306/horizon", "root", "");
-
-                        // Prepare SQL queries
-                 String query = "SELECT * FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? AND `Departure_Time` BETWEEN ? AND ?";
-                 String query1 = "SELECT COUNT(*) AS row_count FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? AND `Departure_Time` BETWEEN ? AND ?";
-                 
-                 PreparedStatement ps = con.prepareStatement(
-                         query,
-                         ResultSet.TYPE_SCROLL_INSENSITIVE,
-                         ResultSet.CONCUR_READ_ONLY
-                 );
-                 PreparedStatement ps1 = con.prepareStatement(query1);
-                 
-                 // Convert fDate to java.sql.Date if needed
-                 java.sql.Date sqlDate = new java.sql.Date(fDate.getTime());
-                 
-                 // Set parameters for both queries
-                 ps.setString(1, source);
-                 ps.setString(2, destination);
-                 ps.setString(3, fClass);
-                 ps.setDate(4, sqlDate);
-                 ps.setTime(5, java.sql.Time.valueOf("06:00:00"));  // Start of time range
-                 ps.setTime(6, java.sql.Time.valueOf("11:59:59"));  // End of time range
-                 
-                 ps1.setString(1, source);
-                 ps1.setString(2, destination);
-                 ps1.setString(3, fClass);
-                 ps1.setDate(4, sqlDate);
-                 ps1.setTime(5, java.sql.Time.valueOf("06:00:00"));  // Start of time range
-                 ps1.setTime(6, java.sql.Time.valueOf("11:59:59"));  // End of time range
-                 
-                 int rowCount = 0;
-
-
-                        // Execute the row count query
-                        ResultSet rs1 = ps1.executeQuery();
-                        
-                        if (rs1.next()) {
-                            rowCount = rs1.getInt("row_count"); // Retrieve row count as an integer
-                            no.setText(String.valueOf(rowCount));    // Convert integer to string and set it in the label
-                            System.out.println("Row count: " + rowCount);
-
-                            if (tp != null) {
-                                    for (int i = tp.length - 1; i >= 0; i--) {
-                                        if (tp[i] != null) {
-                                            tp[i].setVisible(rowCount > i);
-                                        }
-                                    }
-                                }
-
-                                noFlight.setVisible(rowCount < 1);
-                                
-                        }
-                        
-                        ResultSet rs = ps.executeQuery();
-                        
-                        if (rs.next()) {
-
-                        // Execute the main query for flight details
-                        
-
-                        // Check if there is a second row
-
-                        for (int i = 1; i <= rowCount; i++) {
-                            if (rs.absolute(i)) {  // Moves the cursor directly to row i
-                                System.out.println("Flight found on row " + i);
-                                  j=i-1;
-                        
-                        tp[j].setVisible(true);
-                        id[j].setText(rs.getString(1));
-                        nam[j].setText(rs.getString(2));
-                        frm[j].setText(rs.getString(3));
-                        to[j].setText(rs.getString(4));
-                        cl[j].setText(rs.getString(5));
-                        dl[j].setText(rs.getString(6));
-                        dt[j].setText(rs.getString(7));
-                        at[j].setText(rs.getString(8));
-                        ad[j].setText(rs.getString(9));
-                        st[j].setText(rs.getString(10));
-                        sNam[j].setText(rs.getString(11));
-                        bag[j].setText(rs.getString(12));
-                        ref[j].setText(rs.getString(13));
-                        tk[j].setText(rs.getString(14));
-        // --- Advice Logic Call ---
-predictFuturePricesAndAdvise(rs, j);
-
-                            }
-
-                        }
-                        
-                        
-                            
-                            rs.close();
-                            rs1.close();
-                            ps.close();
-                            ps1.close();
-                            con.close();
-                         }else {
-                             System.out.println("No flights found");
-                             //JOptionPane.showMessageDialog(null, "Something wrong");
-                                }
-
-                        } catch (HeadlessException | ClassNotFoundException | SQLException e) {
-                            JOptionPane.showMessageDialog(null, "An error occurred while searching for flights. Please try again.");
-                        }
+        refreshResults();
     }//GEN-LAST:event_time06ActionPerformed
 
     private void time12ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_time12ActionPerformed
-        // TODO add your handling code here:
-       try {
-           int j = 0;
-            System.out.println("Running advice logic for ticket " + j);
-                        // Load MySQL JDBC Driver
-                        Class.forName("com.mysql.cj.jdbc.Driver");
-
-                        // Database Connection
-                        Connection con = DriverManager.getConnection("jdbc:mysql://localhost:3306/horizon", "root", "");
-
-                        // Prepare SQL queries
-                 String query = "SELECT * FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? AND `Departure_Time` BETWEEN ? AND ?";
-                 String query1 = "SELECT COUNT(*) AS row_count FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? AND `Departure_Time` BETWEEN ? AND ?";
-                 
-                 PreparedStatement ps = con.prepareStatement(
-                         query,
-                         ResultSet.TYPE_SCROLL_INSENSITIVE,
-                         ResultSet.CONCUR_READ_ONLY
-                 );
-                 PreparedStatement ps1 = con.prepareStatement(query1);
-                 
-                 // Convert fDate to java.sql.Date if needed
-                 java.sql.Date sqlDate = new java.sql.Date(fDate.getTime());
-                 
-                 // Set parameters for both queries
-                 ps.setString(1, source);
-                 ps.setString(2, destination);
-                 ps.setString(3, fClass);
-                 ps.setDate(4, sqlDate);
-                 ps.setTime(5, java.sql.Time.valueOf("12:00:00"));  // Start of time range
-                 ps.setTime(6, java.sql.Time.valueOf("17:59:59"));  // End of time range
-                 
-                 ps1.setString(1, source);
-                 ps1.setString(2, destination);
-                 ps1.setString(3, fClass);
-                 ps1.setDate(4, sqlDate);
-                 ps1.setTime(5, java.sql.Time.valueOf("12:00:00"));  // Start of time range
-                 ps1.setTime(6, java.sql.Time.valueOf("17:59:59"));  // End of time range
-                 
-                 int rowCount = 0;
-
-
-                        // Execute the row count query
-                        ResultSet rs1 = ps1.executeQuery();
-                        
-                        if (rs1.next()) {
-                            rowCount = rs1.getInt("row_count"); // Retrieve row count as an integer
-                            no.setText(String.valueOf(rowCount));    // Convert integer to string and set it in the label
-                            System.out.println("Row count: " + rowCount);
-
-                            if (tp != null) {
-                                    for (int i = tp.length - 1; i >= 0; i--) {
-                                        if (tp[i] != null) {
-                                            tp[i].setVisible(rowCount > i);
-                                        }
-                                    }
-                                }
-
-                                noFlight.setVisible(rowCount < 1);
-                                
-                        }
-                        
-                        ResultSet rs = ps.executeQuery();
-                        
-                        if (rs.next()) {
-
-                        // Execute the main query for flight details
-                        
-
-                        // Check if there is a second row
-
-                        for (int i = 1; i <= rowCount; i++) {
-                            if (rs.absolute(i)) {  // Moves the cursor directly to row i
-                                System.out.println("Flight found on row " + i);
-                                  j=i-1;
-                        
-                        tp[j].setVisible(true);
-                        id[j].setText(rs.getString(1));
-                        nam[j].setText(rs.getString(2));
-                        frm[j].setText(rs.getString(3));
-                        to[j].setText(rs.getString(4));
-                        cl[j].setText(rs.getString(5));
-                        dl[j].setText(rs.getString(6));
-                        dt[j].setText(rs.getString(7));
-                        at[j].setText(rs.getString(8));
-                        ad[j].setText(rs.getString(9));
-                        st[j].setText(rs.getString(10));
-                        sNam[j].setText(rs.getString(11));
-                        bag[j].setText(rs.getString(12));
-                        ref[j].setText(rs.getString(13));
-                        tk[j].setText(rs.getString(14));
-        // --- Advice Logic Call ---
-predictFuturePricesAndAdvise(rs, j);
-
-                            }
-
-                        }
-                        
-                        
-                            
-                            rs.close();
-                            rs1.close();
-                            ps.close();
-                            ps1.close();
-                            con.close();
-                         }else {
-                             System.out.println("No flights found");
-                             //JOptionPane.showMessageDialog(null, "Something wrong");
-                                }
-
-                        } catch (HeadlessException | ClassNotFoundException | SQLException e) {
-                            JOptionPane.showMessageDialog(null, "An error occurred while searching for flights. Please try again.");
-                        }
+        refreshResults();
     }//GEN-LAST:event_time12ActionPerformed
 
     private void time18ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_time18ActionPerformed
-        // TODO add your handling code here:
-        try {
-            int j = 0;
-            System.out.println("Running advice logic for ticket " + j);
-                        // Load MySQL JDBC Driver
-                        Class.forName("com.mysql.cj.jdbc.Driver");
-
-                        // Database Connection
-                        Connection con = DriverManager.getConnection("jdbc:mysql://localhost:3306/horizon", "root", "");
-
-                        // Prepare SQL queries
-                 String query = "SELECT * FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? AND `Departure_Time` BETWEEN ? AND ?";
-                 String query1 = "SELECT COUNT(*) AS row_count FROM flight_details WHERE `Source` = ? AND `Destination` = ? AND `Class` = ? AND `Date` = ? AND `Departure_Time` BETWEEN ? AND ?";
-                 
-                 PreparedStatement ps = con.prepareStatement(
-                         query,
-                         ResultSet.TYPE_SCROLL_INSENSITIVE,
-                         ResultSet.CONCUR_READ_ONLY
-                 );
-                 PreparedStatement ps1 = con.prepareStatement(query1);
-                 
-                 // Convert fDate to java.sql.Date if needed
-                 java.sql.Date sqlDate = new java.sql.Date(fDate.getTime());
-                 
-                 // Set parameters for both queries
-                 ps.setString(1, source);
-                 ps.setString(2, destination);
-                 ps.setString(3, fClass);
-                 ps.setDate(4, sqlDate);
-                 ps.setTime(5, java.sql.Time.valueOf("18:00:00"));  // Start of time range
-                 ps.setTime(6, java.sql.Time.valueOf("23:59:59"));  // End of time range
-                 
-                 ps1.setString(1, source);
-                 ps1.setString(2, destination);
-                 ps1.setString(3, fClass);
-                 ps1.setDate(4, sqlDate);
-                 ps1.setTime(5, java.sql.Time.valueOf("18:00:00"));  // Start of time range
-                 ps1.setTime(6, java.sql.Time.valueOf("23:59:59"));  // End of time range
-                 
-                 int rowCount = 0;
-
-
-                        // Execute the row count query
-                       ResultSet rs1 = ps1.executeQuery();
-                        
-                        if (rs1.next()) {
-                            rowCount = rs1.getInt("row_count"); // Retrieve row count as an integer
-                            no.setText(String.valueOf(rowCount));    // Convert integer to string and set it in the label
-                            System.out.println("Row count: " + rowCount);
-
-                            if (tp != null) {
-                                    for (int i = tp.length - 1; i >= 0; i--) {
-                                        if (tp[i] != null) {
-                                            tp[i].setVisible(rowCount > i);
-                                        }
-                                    }
-                                }
-
-                                noFlight.setVisible(rowCount < 1);
-                                
-                        }
-                        
-                        ResultSet rs = ps.executeQuery();
-                        
-                        if (rs.next()) {
-
-                        // Execute the main query for flight details
-                        
-
-                        // Check if there is a second row
-
-                        for (int i = 1; i <= rowCount; i++) {
-                            if (rs.absolute(i)) {  // Moves the cursor directly to row i
-                                System.out.println("Flight found on row " + i);
-                                 j=i-1;
-                        
-                        tp[j].setVisible(true);
-                        id[j].setText(rs.getString(1));
-                        nam[j].setText(rs.getString(2));
-                        frm[j].setText(rs.getString(3));
-                        to[j].setText(rs.getString(4));
-                        cl[j].setText(rs.getString(5));
-                        dl[j].setText(rs.getString(6));
-                        dt[j].setText(rs.getString(7));
-                        at[j].setText(rs.getString(8));
-                        ad[j].setText(rs.getString(9));
-                        st[j].setText(rs.getString(10));
-                        sNam[j].setText(rs.getString(11));
-                        bag[j].setText(rs.getString(12));
-                        ref[j].setText(rs.getString(13));
-                        tk[j].setText(rs.getString(14));
-        // --- Advice Logic Call ---
-predictFuturePricesAndAdvise(rs, j);
-
-                            }
-
-                        }
-                        
-                        
-                            
-                            rs.close();
-                            rs1.close();
-                            ps.close();
-                            ps1.close();
-                            con.close();
-                         }else {
-                             System.out.println("No flights found");
-                             //JOptionPane.showMessageDialog(null, "Something wrong");
-                                }
-
-                        } catch (HeadlessException | ClassNotFoundException | SQLException e) {
-                            JOptionPane.showMessageDialog(null, "An error occurred while searching for flights. Please try again.");
-                        }
+        refreshResults();
     }//GEN-LAST:event_time18ActionPerformed
 
-    
-    private void selectBtn4MouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_selectBtn4MouseClicked
-        showBookingSummaryDialog(price4.getText(), username, flightID[4]);
-    }
-    
-    
-    private void selectBtn5MouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_selectBtn5MouseClicked
-        showBookingSummaryDialog(price5.getText(), username, flightID[5]);
-    }
-    
+    private void showBtnActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_showBtnActionPerformed
+        clearFiltersAndRefresh();
+    }//GEN-LAST:event_showBtnActionPerformed
 
-    private void selectBtn6MouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_selectBtn6MouseClicked
-        showBookingSummaryDialog(price6.getText(), username, flightID[6]);
-    }
-    
-
-    private void selectBtn7MouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_selectBtn7MouseClicked
-        showBookingSummaryDialog(price7.getText(), username, flightID[7]);
-    }
-    
-
-    private void selectBtn8MouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_selectBtn8MouseClicked
-        showBookingSummaryDialog(price8.getText(), username, flightID[8]);
-    }
-    
-    
-    private void selectBtn9MouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_selectBtn9MouseClicked
-        showBookingSummaryDialog(price9.getText(), username, flightID[9]);
-    }
-    
+    private void clearBtnActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_clearBtnActionPerformed
+        clearFiltersAndRefresh();
+    }//GEN-LAST:event_clearBtnActionPerformed
 
     private void backBTNActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_backBTNActionPerformed
-        // TODO add your handling code here:
-        setVisible(false);
-        mp.setVisible(true);
+        cancelPendingAdvice();
+        dispose();
+        new MainPage(app).setVisible(true);
     }//GEN-LAST:event_backBTNActionPerformed
-/* nonRefundCB.setSelected(false);
-        refundCB.setSelected(false);
-        nonStopCB.setSelected(false);
-        stopCB.setSelected(false); */
-    /**
-     * @param args the command line arguments
-     */
-    public static void main(String args[]) {
-        /* Set the Nimbus look and feel */
-        //<editor-fold defaultstate="collapsed" desc=" Look and feel setting code (optional) ">
-        /* If Nimbus (introduced in Java SE 6) is not available, stay with the default look and feel.
-         * For details see http://download.oracle.com/javase/tutorial/uiswing/lookandfeel/plaf.html 
-         */
-        try {
-            int j = 0;
-            System.out.println("Running advice logic for ticket " + j);
-            for (javax.swing.UIManager.LookAndFeelInfo info : javax.swing.UIManager.getInstalledLookAndFeels()) {
-                if ("Nimbus".equals(info.getName())) {
-                    javax.swing.UIManager.setLookAndFeel(info.getClassName());
-                    break;
-                }
-            }
-        } catch (ClassNotFoundException ex) {
-            java.util.logging.Logger.getLogger(FlightBooking.class.getName()).log(java.util.logging.Level.SEVERE, null, ex);
-        } catch (InstantiationException ex) {
-            java.util.logging.Logger.getLogger(FlightBooking.class.getName()).log(java.util.logging.Level.SEVERE, null, ex);
-        } catch (IllegalAccessException ex) {
-            java.util.logging.Logger.getLogger(FlightBooking.class.getName()).log(java.util.logging.Level.SEVERE, null, ex);
-        } catch (javax.swing.UnsupportedLookAndFeelException ex) {
-            java.util.logging.Logger.getLogger(FlightBooking.class.getName()).log(java.util.logging.Level.SEVERE, null, ex);
-        }
-        //</editor-fold>
-        //</editor-fold>
-        //</editor-fold>
-        //</editor-fold>
 
-        /* Create and display the form */
-        java.awt.EventQueue.invokeLater(() -> {
-            new FlightBooking().setVisible(true);
-        });
+    private void selectBtnMouseClicked(java.awt.event.MouseEvent evt) {
+        selectFlight(0);
     }
 
+    private void selectBtn1MouseClicked(java.awt.event.MouseEvent evt) {
+        selectFlight(1);
+    }
+
+    private void selectBtn2MouseClicked(java.awt.event.MouseEvent evt) {
+        selectFlight(2);
+    }
+
+    private void selectBtn3MouseClicked(java.awt.event.MouseEvent evt) {
+        selectFlight(3);
+    }
+
+    private void selectBtn4MouseClicked(java.awt.event.MouseEvent evt) {
+        selectFlight(4);
+    }
+
+    private void selectBtn5MouseClicked(java.awt.event.MouseEvent evt) {
+        selectFlight(5);
+    }
+
+    private void selectBtn6MouseClicked(java.awt.event.MouseEvent evt) {
+        selectFlight(6);
+    }
+
+    private void selectBtn7MouseClicked(java.awt.event.MouseEvent evt) {
+        selectFlight(7);
+    }
+
+    private void selectBtn8MouseClicked(java.awt.event.MouseEvent evt) {
+        selectFlight(8);
+    }
+
+    private void selectBtn9MouseClicked(java.awt.event.MouseEvent evt) {
+        selectFlight(9);
+    }
         private javax.swing.JLabel adviceLabel0;
     private javax.swing.JLabel adviceLabel1;
     private javax.swing.JLabel adviceLabel2;
@@ -6196,152 +3684,4 @@ predictFuturePricesAndAdvise(rs, j);
     public javax.swing.JLabel toLabel8;
     public javax.swing.JLabel toLabel9;
     // End of variables declaration//GEN-END:variables
-    
-    
-
-private String getSeasonFromDate(String dateStr) {
-    try {
-        LocalDate date = LocalDate.parse(dateStr);
-
-        /* Rule: Every Thursday–Saturday is Off-Peak
-        DayOfWeek dow = date.getDayOfWeek();
-        if (dow == DayOfWeek.THURSDAY || dow == DayOfWeek.FRIDAY || dow == DayOfWeek.SATURDAY) {
-            return "Off-Peak";
-        }*/
-
-        return holidaySeasonManager.getSeason(date); // checks for CSV-defined seasons
-    } catch (Exception e) {
-        return "Regular";
-    }
-}
-
-
-
-
-private void predictFuturePricesAndAdvise(ResultSet rs, int j) {
-    try {
-        double todayPrice = Double.parseDouble(rs.getString(14));
-        String travelClass = rs.getString(5);
-        int stopovers = Integer.parseInt(rs.getString(10));
-        String durationStr = rs.getString(12);
-
-        // Parse duration into decimal hours
-        double duration = 0;
-        try {
-            String[] parts = durationStr.split(" ");
-            for (String part : parts) {
-                if (part.contains("h")) duration += Integer.parseInt(part.replace("h", ""));
-                else if (part.contains("m")) duration += Integer.parseInt(part.replace("m", "")) / 60.0;
-            }
-        } catch (Exception e) {
-            duration = 1.0; // fallback
-        }
-
-        String source = rs.getString(3);
-        String destination = rs.getString(4);
-        String airline = rs.getString(2);
-        LocalDate today = LocalDate.now();
-        LocalDate departureDate = LocalDate.parse(rs.getString(6)); // fixed departure date
-
-        long daysUntilDeparture = java.time.temporal.ChronoUnit.DAYS.between(today, departureDate);
-        if (daysUntilDeparture <= 0) {
-            advice[j].setText("Departure date is today or past.");
-            advice[j].setForeground(new java.awt.Color(204, 0, 0));
-            select[j].setBackground(new java.awt.Color(204, 0, 0));
-            select[j].setForeground(java.awt.Color.WHITE);
-            return;
-        }
-
-        Map<Integer, Double> predictions = new HashMap<>();
-        double bestPrice = Double.MAX_VALUE;
-        int bestDayBefore = 0;
-
-        // Loop: simulate buying the ticket on each day before the fixed departure date
-        for (int daysBefore = (int) daysUntilDeparture; daysBefore >= 1; daysBefore--) {
-            LocalDate simulatedPurchaseDate = departureDate.minusDays(daysBefore);
-            String season = getSeasonFromDate(departureDate.toString()); // still season of departure
-
-            JSONObject json = new JSONObject();
-            json.put("Airline", airline);
-            json.put("Source", source);
-            json.put("Destination", destination);
-            json.put("Duration (hrs)", duration);
-            json.put("Stopovers", stopovers);
-            json.put("Class", travelClass);
-            json.put("Seasonality", season);
-            json.put("Days Before Departure", daysBefore); // THIS is the key factor
-
-            JSONObject response = sendPostRequest(json);
-            double predicted = response.getDouble("predicted_price");
-            predictions.put(daysBefore, predicted);
-
-            System.out.printf("[PREDICT] If booked %d days before (%s): %.2f BDT | For Departure: %s | Season: %s%n",
-                    daysBefore, simulatedPurchaseDate, predicted, departureDate, season);
-
-            if (predicted < bestPrice) {
-                bestPrice = predicted;
-                bestDayBefore = daysBefore;
-            }
-        }
-
-        // Advice based on price comparison
-        boolean isBest = true;
-        boolean isWorst = false;
-
-        for (double predicted : predictions.values()) {
-            if (todayPrice >= predicted * 0.97) isBest = false;
-            if (predicted <= todayPrice * 0.97) isWorst = true;
-        }
-
-        if (isBest) {
-            advice[j].setText("Buy now – price may increase as departure nears.");
-            advice[j].setForeground(new java.awt.Color(0, 153, 0));
-            select[j].setBackground(new java.awt.Color(0, 153, 0));
-            select[j].setForeground(java.awt.Color.WHITE);
-            select[j].setToolTipText("Best price is available today.");
-        } else if (isWorst) {
-            advice[j].setText("Wait – model predicts better prices soon.");
-            advice[j].setForeground(new java.awt.Color(204, 0, 0));
-            select[j].setBackground(new java.awt.Color(204, 0, 0));
-            select[j].setForeground(java.awt.Color.WHITE);
-            select[j].setToolTipText("Better prices expected if you wait.");
-        } else {
-            advice[j].setText("Price is average – monitor regularly.");
-            advice[j].setForeground(new java.awt.Color(255, 204, 0));
-            select[j].setBackground(new java.awt.Color(255, 204, 0));
-            select[j].setForeground(java.awt.Color.BLACK);
-            select[j].setToolTipText("Could go up or down. Consider buying soon.");
-        }
-
-    } catch (Exception ex) {
-        advice[j].setText("Prediction error");
-        ex.printStackTrace();
-    }
-}
-
-
-
-private JSONObject sendPostRequest(JSONObject json) throws Exception {
-URL url = new URL("http://127.0.0.1:5000/predict");
-HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-conn.setRequestMethod("POST");
-conn.setDoOutput(true);
-conn.setRequestProperty("Content-Type", "application/json");
-
-try (OutputStream os = conn.getOutputStream()) {
-    byte[] input = json.toString().getBytes("utf-8");
-    os.write(input, 0, input.length);
-}
-
-StringBuilder response = new StringBuilder();
-try (BufferedReader br = new BufferedReader(
-        new InputStreamReader(conn.getInputStream(), "utf-8"))) {
-    String responseLine;
-    while ((responseLine = br.readLine()) != null) {
-        response.append(responseLine.trim());
-    }
-}
-
-return new JSONObject(response.toString());
-}
 }

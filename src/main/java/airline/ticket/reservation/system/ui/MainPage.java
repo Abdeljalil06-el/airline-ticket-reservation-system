@@ -1,21 +1,22 @@
 package airline.ticket.reservation.system.ui;
 
+import airline.ticket.reservation.system.AppContext;
+import airline.ticket.reservation.system.domain.FlightSearchCriteria;
+import airline.ticket.reservation.system.domain.TravelClass;
+import airline.ticket.reservation.system.persistence.DataAccessException;
 import com.formdev.flatlaf.FlatDarkLaf;
 import com.formdev.flatlaf.FlatLightLaf;
 import com.toedter.calendar.JDateChooser;
 import javax.swing.*;
 import javax.swing.border.*;
 import java.awt.*;
-import java.awt.event.*;
-import java.io.FileOutputStream;
-import java.sql.*;
-import java.text.SimpleDateFormat;
+import java.time.ZoneId;
 import java.util.Calendar;
 import java.util.Date;
-import java.util.Properties;
 
 public class MainPage extends JFrame {
 
+    private final AppContext app;
     private JComboBox<String> fromCB, toCB, classCB;
     private JButton searchBtn, myDetailsBtn, bookingsBtn, logoutBtn;
     private JDateChooser calendar;
@@ -23,10 +24,10 @@ public class MainPage extends JFrame {
     private JToggleButton themeToggle;
     private boolean isDarkMode = false;
     private JPanel topPanel, formPanel;
-    private String username;
 
-    public MainPage() {
-        String username = SessionManager.getUsername();
+    public MainPage(AppContext app) {
+        this.app = app;
+        String username = app.session().requireUsername();
         initLookAndFeel(false);
         initComponents();
         setTitle("Airline Ticket Reservation");
@@ -131,7 +132,7 @@ public class MainPage extends JFrame {
 
         fromCB = new JComboBox<>(new String[]{"Dhaka", "Chattogram", "Cox's Bazar", "Sylhet", "Comilla", "Barishal"});
         toCB = new JComboBox<>(new String[]{"Cox's Bazar", "Chattogram", "Sylhet", "Comilla", "Barishal", "Dhaka"});
-        classCB = new JComboBox<>(new String[]{"Economy Class", "Premium Class", "Business Class", "First Class"});
+        classCB = new JComboBox<>(TravelClass.labels());
         calendar = new JDateChooser();
 
         fromCB.setFont(fieldFont);
@@ -201,14 +202,12 @@ public class MainPage extends JFrame {
 
         bookingsBtn.addActionListener(e -> {
             this.setVisible(false);
-            MyBookings mb = new MyBookings();
-            mb.setVisible(true);
+            new MyBookings(app).setVisible(true);
         });
-        
+
         myDetailsBtn.addActionListener(e -> {
             this.setVisible(false);
-            MyDetails md = new MyDetails();
-            md.setVisible(true);
+            new MyDetails(app).setVisible(true);
         });
         
         logoutBtn.addActionListener(e -> logout());
@@ -242,59 +241,28 @@ public class MainPage extends JFrame {
             return;
         }
 
-        try (Connection con = DriverManager.getConnection("jdbc:mysql://localhost:3306/horizon", "root", "")) {
-            String query = "SELECT * FROM flight_details WHERE Source = ? AND Destination = ? AND Class = ? AND Date = ?";
-            PreparedStatement ps = con.prepareStatement(query);
-            ps.setString(1, from);
-            ps.setString(2, to);
-            ps.setString(3, travelClass);
-            ps.setDate(4, new java.sql.Date(date.getTime()));
-
-            ResultSet rs = ps.executeQuery();
-
-            if (rs.next()) {
-                FlightBooking fb = new FlightBooking();
-                fb.labelSource.setText(from);
-                fb.labelDestination.setText(to);
-                fb.labelClass.setText(travelClass);
-                fb.labelDate.setText(new SimpleDateFormat("dd-MM-yyyy").format(date));
-                fb.source = from;
-                fb.destination = to;
-                fb.fClass = travelClass;
-                fb.fDate = new java.sql.Date(date.getTime());
-                fb.setVisible(true);
+        FlightSearchCriteria criteria = FlightSearchCriteria.of(from, to, travelClass,
+                date.toInstant().atZone(ZoneId.systemDefault()).toLocalDate());
+        try {
+            if (app.flightSearch().hasFlights(criteria)) {
+                new FlightBooking(app, criteria).setVisible(true);
                 this.dispose();
             } else {
                 JOptionPane.showMessageDialog(this, "No flights found for the selected options.");
             }
-        } catch (Exception ex) {
+        } catch (DataAccessException ex) {
             JOptionPane.showMessageDialog(this, "Error searching flights: " + ex.getMessage());
-            ex.printStackTrace();
         }
     }
-    
+
     private void logout() {
-    try {
-        Properties props = new Properties();
-        props.setProperty("username", "");
-        props.setProperty("password", "");
-        props.setProperty("remember", "false");
-
-        try (FileOutputStream out = new FileOutputStream("login.properties")) {
-            props.store(out, "Cleared on logout");
-        }
-    } catch (Exception e) {
-        JOptionPane.showMessageDialog(this, "Failed to clear login data.", "Logout Error", JOptionPane.ERROR_MESSAGE);
-        e.printStackTrace();
-        return;
+        app.auth().logout();
+        app.rememberMe().forget();
+        this.dispose();
+        LoginPage loginPage = new LoginPage(app);
+        loginPage.clearLoginFields();
+        loginPage.setVisible(true);
     }
-
-    this.dispose();  // Close current window
-
-    LoginPage sp = new LoginPage(); // Create login page
-    sp.clearLoginFields();            // Clear fields
-    sp.setVisible(true);              // Show login page
-}
 
     static class RoundedButton extends JButton {
         public RoundedButton(String text) {
@@ -350,12 +318,5 @@ public class MainPage extends JFrame {
             insets.left = insets.top = insets.right = insets.bottom = radius + 1;
             return insets;
         }
-    }
-
-    public static void main(String[] args) {
-        SwingUtilities.invokeLater(() -> {
-            MainPage mainPage = new MainPage();
-            mainPage.setVisible(true);
-        });
     }
 }

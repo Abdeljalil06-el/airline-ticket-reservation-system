@@ -1,5 +1,7 @@
 package airline.ticket.reservation.system.ui;
 
+import airline.ticket.reservation.system.AppContext;
+
 import javax.swing.*;
 import java.awt.*;
 import java.util.List;
@@ -9,10 +11,6 @@ public class LoadingScreen extends javax.swing.JFrame {
 
     public LoadingScreen() {
         initComponents();
-        
-        //AssistantWebhookServer.setSignupPageInstance(new LoginPage());
-        //AssistantWebhookServer.startServer();
-
     }
 
     @SuppressWarnings("unchecked")
@@ -54,26 +52,16 @@ public class LoadingScreen extends javax.swing.JFrame {
         setLocationRelativeTo(null);
     }
 
-    public static void main(String args[]) {
-        try {
-            for (UIManager.LookAndFeelInfo info : UIManager.getInstalledLookAndFeels()) {
-                if ("Nimbus".equals(info.getName())) {
-                    UIManager.setLookAndFeel(info.getClassName());
-                    break;
-                }
-            }
-        } catch (Exception ex) {
-            java.util.logging.Logger.getLogger(LoadingScreen.class.getName()).log(java.util.logging.Level.SEVERE, null, ex);
-        }
-
+    /** Shows the splash screen, then the login choice screen. */
+    public static void start(AppContext app) {
         LoadingScreen ls = new LoadingScreen();
         ls.setVisible(true);
-        new Loader(ls).execute();
-        //AssistantWebhookServer.startServer();
+        new Loader(ls, app).execute();
     }
 
     static class Loader extends SwingWorker<Void, Integer> {
         private final LoadingScreen ls;
+        private final AppContext app;
         private final String[] smartTips = {
             "Initializing core modules...",
             "Optimizing engine...",
@@ -88,8 +76,9 @@ public class LoadingScreen extends javax.swing.JFrame {
         };
         private final Random random = new Random();
 
-        public Loader(LoadingScreen ls) {
+        Loader(LoadingScreen ls, AppContext app) {
             this.ls = ls;
+            this.app = app;
         }
 
         @Override
@@ -126,10 +115,8 @@ public class LoadingScreen extends javax.swing.JFrame {
                 } else {
                     ((Timer) e.getSource()).stop();
                     ls.setVisible(false);
-                    LoginPage sp=new LoginPage();
-                    LoginOption lo= new LoginOption();
-                    lo.setVisible(true); // Show the login screen
-                    //sp.loadSavedCredentials();
+                    ls.dispose();
+                    new LoginOption(app).setVisible(true);
                 }
             });
             timer.start();

@@ -1,21 +1,28 @@
 package airline.ticket.reservation.system.ui;
 
+import airline.ticket.reservation.system.AppContext;
+import airline.ticket.reservation.system.domain.BookingDetails;
+import airline.ticket.reservation.system.domain.Flight;
+import airline.ticket.reservation.system.persistence.DataAccessException;
+import airline.ticket.reservation.system.pricing.PriceCalculator;
 import com.formdev.flatlaf.FlatIntelliJLaf;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
 import java.awt.event.*;
-import java.sql.*;
-import java.util.Vector;
+import java.util.Optional;
 
+/** Admin dashboard. All data access now goes through the services in {@link AppContext}. */
 public class AdminPage extends JFrame {
+    private final AppContext app;
     private CardLayout cardLayout;
     private JPanel contentPanel, sidebar;
     private JTable flightsTable, bookingsTable;
     private DefaultTableModel flightsModel, bookingsModel;
 
-    public AdminPage() {
+    public AdminPage(AppContext app) {
+        this.app = app;
         try { UIManager.setLookAndFeel(new FlatIntelliJLaf()); } catch (Exception ignored) {}
         setTitle("Admin Dashboard");
         setSize(1200, 600);
@@ -112,7 +119,7 @@ for (String item : menuItems) {
     private JPanel createBookingsPanel() {
         JPanel panel = new JPanel(new BorderLayout());
         bookingsModel = new DefaultTableModel();
-        bookingsModel.setColumnIdentifiers(new String[]{"Username", "Flight ID", "From", "To", "Departure", "Tickets", "Total Price", "Booked At"});
+        bookingsModel.setColumnIdentifiers(new String[]{"Booking ID", "Username", "Flight ID", "From", "To", "Departure", "Tickets", "Total Price", "Booked At"});
         bookingsTable = new JTable(bookingsModel);
         JScrollPane scrollPane = new JScrollPane(bookingsTable);
 
@@ -139,52 +146,35 @@ for (String item : menuItems) {
         JComboBox<Integer> ticketCount = new JComboBox<>();
         JLabel totalPriceLabel = new JLabel();
 
-        for (int i = 1; i <= 8; i++) ticketCount.addItem(i);
+        // same limit as customer bookings (it used to be 8 here and 4 there)
+        for (int i = 1; i <= PriceCalculator.MAX_TICKETS; i++) ticketCount.addItem(i);
 
         flightIdField.addFocusListener(new FocusAdapter() {
             public void focusLost(FocusEvent e) {
-                try (Connection conn = getConnection();
-                     PreparedStatement ps = conn.prepareStatement("SELECT Source, Destination, Departure_Time, Class, Price FROM flight_details WHERE Flight_ID=?")) {
-                    ps.setInt(1, Integer.parseInt(flightIdField.getText()));
-                    ResultSet rs = ps.executeQuery();
-                    if (rs.next()) {
-                        fromField.setText(rs.getString(1));
-                        toField.setText(rs.getString(2));
-                        timeField.setText(rs.getString(3));
-                        classField.setText(rs.getString(4));
-                        priceField.setText(rs.getString(5));
-                        totalPriceLabel.setText("");
-                    }
-                } catch (Exception ignored) {}
+                findFlight(flightIdField.getText()).ifPresent(flight -> {
+                    fromField.setText(flight.source());
+                    toField.setText(flight.destination());
+                    timeField.setText(flight.departureTime().toString());
+                    classField.setText(flight.travelClass());
+                    priceField.setText(String.valueOf(flight.price()));
+                    totalPriceLabel.setText("");
+                });
             }
         });
 
-        ticketCount.addActionListener(e -> {
-            try {
-                int price = Integer.parseInt(priceField.getText());
-                int tickets = (int) ticketCount.getSelectedItem();
-                double total = price * tickets * 1.03;
-                totalPriceLabel.setText("Total: " + (int) total);
-            } catch (Exception ignored) {}
-        });
+        ticketCount.addActionListener(e -> findFlight(flightIdField.getText()).ifPresent(flight ->
+                totalPriceLabel.setText("Total: " + app.bookings().quote(flight, (int) ticketCount.getSelectedItem()).total())));
 
         JButton bookBtn = createFlatButton("Book Now", () -> {
-            try (Connection conn = getConnection();
-                 PreparedStatement ps = conn.prepareStatement("INSERT INTO bookings (Username, Flight_ID, No_of_tickets, Total_price) VALUES (?, ?, ?, ?);")) {
-                int tickets = (int) ticketCount.getSelectedItem();
-                int price = Integer.parseInt(priceField.getText());
-                double total = tickets * price * 1.03;
-                String username = userField.getText().trim();
-                if (!usernameExists(username)) username += "(Admin)";
-                ps.setString(1, username);
-                ps.setInt(2, Integer.parseInt(flightIdField.getText()));
-                ps.setInt(3, tickets);
-                ps.setInt(4, (int) total);
-                ps.executeUpdate();
+            try {
+                int flightId = Integer.parseInt(flightIdField.getText().trim());
+                app.bookings().bookOnBehalfOf(userField.getText().trim(), flightId, (int) ticketCount.getSelectedItem());
                 JOptionPane.showMessageDialog(this, "Booking successful");
                 loadBookingData();
-            } catch (Exception ex) {
-                JOptionPane.showMessageDialog(this, "Booking failed");
+            } catch (NumberFormatException ex) {
+                JOptionPane.showMessageDialog(this, "Please enter a numeric flight ID");
+            } catch (IllegalArgumentException | DataAccessException ex) {
+                JOptionPane.showMessageDialog(this, "Booking failed: " + ex.getMessage());
             }
         });
 
@@ -199,15 +189,22 @@ for (String item : menuItems) {
         panel.add(totalPriceLabel); panel.add(bookBtn);
         return panel;
     }
-    
-    private void logout() {
-    int confirm = JOptionPane.showConfirmDialog(this, "Are you sure you want to logout?", "Logout", JOptionPane.YES_NO_OPTION);
-    if (confirm == JOptionPane.YES_OPTION) {
-        this.dispose(); // Close current AdminPage
-        new LoginOption().setVisible(true); // Redirect to LoginOption
-    }
-}
 
+    private Optional<Flight> findFlight(String idText) {
+        try {
+            return app.flights().findById(Integer.parseInt(idText.trim()));
+        } catch (NumberFormatException | DataAccessException e) {
+            return Optional.empty();
+        }
+    }
+
+    private void logout() {
+        int confirm = JOptionPane.showConfirmDialog(this, "Are you sure you want to logout?", "Logout", JOptionPane.YES_NO_OPTION);
+        if (confirm == JOptionPane.YES_OPTION) {
+            this.dispose();
+            new LoginOption(app).setVisible(true);
+        }
+    }
 
     private JButton createFlatButton(String text, Runnable action) {
         JButton button = new JButton(text);
@@ -223,86 +220,74 @@ for (String item : menuItems) {
 
     private void loadFlightData() {
         flightsModel.setRowCount(0);
-        try (Connection conn = getConnection();
-             Statement stmt = conn.createStatement();
-             ResultSet rs = stmt.executeQuery("SELECT Flight_ID, Flight_Name, Source, Destination, CONCAT(Date, ' ', Departure_Time), Price FROM flight_details")) {
-            while (rs.next()) {
-                flightsModel.addRow(new Object[]{rs.getInt(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5), rs.getInt(6)});
+        try {
+            for (Flight f : app.flights().findAll()) {
+                flightsModel.addRow(new Object[]{f.id(), f.name(), f.source(), f.destination(),
+                        f.departureDate() + " " + f.departureTime(), f.price()});
             }
-        } catch (Exception e) { e.printStackTrace(); }
+        } catch (DataAccessException e) {
+            showDatabaseError();
+        }
     }
 
     private void loadBookingData() {
         bookingsModel.setRowCount(0);
-        try (Connection conn = getConnection();
-             Statement stmt = conn.createStatement();
-             ResultSet rs = stmt.executeQuery("SELECT b.Username, b.Flight_ID, f.Source, f.Destination, CONCAT(f.Date, ' ', f.Departure_Time), b.No_of_tickets, b.Total_price, b.Date_Time FROM bookings b JOIN flight_details f ON b.Flight_ID = f.Flight_ID")) {
-            while (rs.next()) {
-                bookingsModel.addRow(new Object[]{rs.getString(1), rs.getInt(2), rs.getString(3), rs.getString(4), rs.getString(5), rs.getInt(6), rs.getInt(7), rs.getTimestamp(8)});
+        try {
+            for (BookingDetails b : app.bookings().allBookings()) {
+                Flight f = b.flight();
+                bookingsModel.addRow(new Object[]{b.bookingId(), b.username(), f.id(), f.source(), f.destination(),
+                        f.departureDate() + " " + f.departureTime(), b.tickets(), b.totalPrice(), b.bookedAt()});
             }
-        } catch (Exception e) { e.printStackTrace(); }
-    }
-
-    private void deleteBooking() {
-        int row = bookingsTable.getSelectedRow();
-        if (row == -1) return;
-        String username = (String) bookingsModel.getValueAt(row, 0);
-        int flightId = (int) bookingsModel.getValueAt(row, 1);
-        try (Connection conn = getConnection();
-             PreparedStatement ps = conn.prepareStatement("DELETE FROM bookings WHERE Username=? AND Flight_ID=?")) {
-            ps.setString(1, username);
-            ps.setInt(2, flightId);
-            ps.executeUpdate();
-            loadBookingData();
-        } catch (Exception e) { e.printStackTrace(); }
-    }
-
-    private boolean usernameExists(String username) throws Exception {
-        try (Connection conn = getConnection();
-             PreparedStatement ps = conn.prepareStatement("SELECT * FROM user_details WHERE Username=?")) {
-            ps.setString(1, username);
-            ResultSet rs = ps.executeQuery();
-            return rs.next();
+        } catch (DataAccessException e) {
+            showDatabaseError();
         }
     }
 
-    private Connection getConnection() throws Exception {
-        Class.forName("com.mysql.cj.jdbc.Driver");
-        return DriverManager.getConnection("jdbc:mysql://localhost:3306/horizon", "root", "");
+    /** Cancels the selected booking only (the old query deleted every booking of that user on that flight). */
+    private void deleteBooking() {
+        int row = bookingsTable.getSelectedRow();
+        if (row == -1) return;
+        int bookingId = (int) bookingsModel.getValueAt(row, 0);
+        try {
+            app.bookings().cancel(bookingId);
+            loadBookingData();
+        } catch (DataAccessException e) {
+            showDatabaseError();
+        }
     }
 
-    // Add Flight Dialog
     private void addFlight() {
-        new FlightFormDialog(this, "Add Flight", null, this::loadFlightData);
+        new FlightFormDialog(this, app.flights(), "Add Flight", null, this::loadFlightData);
     }
 
     private void editFlight() {
         int row = flightsTable.getSelectedRow();
         if (row == -1) return;
         int flightId = (int) flightsModel.getValueAt(row, 0);
-        new FlightFormDialog(this, "Edit Flight", flightId, this::loadFlightData);
+        new FlightFormDialog(this, app.flights(), "Edit Flight", flightId, this::loadFlightData);
     }
 
     private void deleteFlight() {
         int row = flightsTable.getSelectedRow();
         if (row == -1) return;
         int flightId = (int) flightsModel.getValueAt(row, 0);
-        try (Connection conn = getConnection();
-             PreparedStatement ps = conn.prepareStatement("DELETE FROM flight_details WHERE Flight_ID=?")) {
-            ps.setInt(1, flightId);
-            ps.executeUpdate();
+        try {
+            app.flights().delete(flightId);
             loadFlightData();
-        } catch (Exception e) { e.printStackTrace(); }
+            loadBookingData();
+        } catch (DataAccessException e) {
+            showDatabaseError();
+        }
     }
 
     private void showFlightDetails() {
         int row = flightsTable.getSelectedRow();
         if (row == -1) return;
         int flightId = (int) flightsModel.getValueAt(row, 0);
-        new FlightFormDialog(this, "Flight Details", flightId, null, true);
+        new FlightFormDialog(this, app.flights(), "Flight Details", flightId, null, true);
     }
 
-    public static void main(String[] args) {
-        SwingUtilities.invokeLater(AdminPage::new);
+    private void showDatabaseError() {
+        JOptionPane.showMessageDialog(this, "Could not reach the database.", "Error", JOptionPane.ERROR_MESSAGE);
     }
 }

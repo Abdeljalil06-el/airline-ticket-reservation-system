@@ -1,24 +1,23 @@
 package airline.ticket.reservation.system.ui;
 
+import airline.ticket.reservation.system.AppContext;
+import airline.ticket.reservation.system.domain.BookingDetails;
+import airline.ticket.reservation.system.persistence.DataAccessException;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
-import java.awt.event.*;
-import java.sql.*;
-import java.util.ArrayList;
+import java.util.List;
 
 public class MyBookings extends JFrame {
 
     private JPanel bookingsPanel;
     private JScrollPane scrollPane;
-    private String username;
+    private final AppContext app;
+    private final String username;
 
-    private static final String DB_URL = "jdbc:mysql://localhost:3306/horizon";
-    private static final String USER = "root";
-    private static final String PASS = "";
-
-    public MyBookings() {
-        username = SessionManager.getUsername();
+    public MyBookings(AppContext app) {
+        this.app = app;
+        this.username = app.session().requireUsername();
         setTitle("My Bookings");
         setSize(1000, 500);
         setResizable(false);
@@ -62,7 +61,7 @@ public class MyBookings extends JFrame {
 
         backButton.addActionListener(e -> {
             dispose();
-            new MainPage().setVisible(true);
+            new MainPage(app).setVisible(true);
         });
 
         setVisible(true);
@@ -70,7 +69,7 @@ public class MyBookings extends JFrame {
 
     private void loadBookings() {
         bookingsPanel.removeAll();
-        ArrayList<Booking> bookings = fetchBookingsFromDB();
+        List<BookingDetails> bookings = fetchBookings();
 
         if (bookings.isEmpty()) {
             JLabel emptyLabel = new JLabel("No bookings found.");
@@ -81,7 +80,7 @@ public class MyBookings extends JFrame {
             bookingsPanel.add(emptyLabel, BorderLayout.CENTER);
         } else {
             bookingsPanel.setLayout(new BoxLayout(bookingsPanel, BoxLayout.Y_AXIS));
-            for (Booking booking : bookings) {
+            for (BookingDetails booking : bookings) {
                 bookingsPanel.add(createBookingPanel(booking));
                 bookingsPanel.add(Box.createRigidArea(new Dimension(0, 10)));
             }
@@ -100,63 +99,17 @@ public class MyBookings extends JFrame {
         bookingsPanel.repaint();
     }
 
-    private ArrayList<Booking> fetchBookingsFromDB() {
-        ArrayList<Booking> bookings = new ArrayList<>();
-
-        String sql = "SELECT b.Flight_ID, b.No_of_tickets, b.Total_price, b.Date_Time, " +
-                "f.Flight_Name, f.Flight_Model, f.Source, f.DepartAirportName, f.Source_Country, " +
-                "f.Destination, f.ArrivalAirportName, f.Destination_Country, f.Class, f.Date, f.Departure_Time, " +
-                "f.Arrival_Date, f.Arrival_Time, f.Journey_Time, f.No_of_Stops, f.Transitional_Point, " +
-                "f.Baggage_Policy, f.Refundability, f.Price " +
-                "FROM bookings b JOIN flight_details f ON b.Flight_ID = f.Flight_ID " +
-                "WHERE b.Username = ?";
-
-        try (Connection conn = DriverManager.getConnection(DB_URL, USER, PASS);
-             PreparedStatement pst = conn.prepareStatement(sql)) {
-
-            pst.setString(1, username);
-            ResultSet rs = pst.executeQuery();
-
-            while (rs.next()) {
-                Booking booking = new Booking();
-                booking.flightID = rs.getInt("Flight_ID");
-                booking.noOfTickets = rs.getInt("No_of_tickets");
-                booking.totalPrice = rs.getDouble("Total_price");
-                booking.dateTime = rs.getTimestamp("Date_Time");
-
-                booking.flightName = rs.getString("Flight_Name");
-                booking.flightModel = rs.getString("Flight_Model");
-                booking.source = rs.getString("Source");
-                booking.departAirportName = rs.getString("DepartAirportName");
-                booking.sourceCountry = rs.getString("Source_Country");
-                booking.destination = rs.getString("Destination");
-                booking.arrivalAirportName = rs.getString("ArrivalAirportName");
-                booking.destinationCountry = rs.getString("Destination_Country");
-                booking.flightClass = rs.getString("Class");
-                booking.flightDate = rs.getDate("Date");
-                booking.departureTime = rs.getTime("Departure_Time").toString();
-                booking.arrivalDate = rs.getDate("Arrival_Date");
-                booking.arrivalTime = rs.getTime("Arrival_Time").toString();
-                booking.journeyTimeTxt = rs.getString("Journey_Time");
-                booking.noOfStops = rs.getInt("No_of_Stops");
-                booking.transitionalPoint = rs.getString("Transitional_Point");
-                booking.baggagePolicy = rs.getString("Baggage_Policy");
-                booking.refundability = rs.getString("Refundability");
-                booking.pricePerTicket = rs.getDouble("Price");
-
-                bookings.add(booking);
-            }
-
-        } catch (SQLException e) {
-            e.printStackTrace();
+    private List<BookingDetails> fetchBookings() {
+        try {
+            return app.bookings().bookingsOf(username);
+        } catch (DataAccessException e) {
             JOptionPane.showMessageDialog(this, "Error loading bookings: " + e.getMessage(),
                     "Database Error", JOptionPane.ERROR_MESSAGE);
+            return List.of();
         }
-
-        return bookings;
     }
 
-    private JPanel createBookingPanel(Booking booking) {
+    private JPanel createBookingPanel(BookingDetails booking) {
         JPanel mainPanel = new JPanel(new BorderLayout());
         mainPanel.setBackground(new Color(245, 245, 245));
         mainPanel.setBorder(BorderFactory.createCompoundBorder(
@@ -168,8 +121,8 @@ public class MyBookings extends JFrame {
 
         // Added departure date and time here
         String basicInfo = String.format(
-                "<html><b>%s → %s</b> &nbsp;&nbsp;&nbsp; Departure: %s %s &nbsp;&nbsp;&nbsp; Tickets: %d &nbsp;&nbsp;&nbsp; Total: $%.2f</html>",
-                booking.source, booking.destination, booking.flightDate.toString(), booking.departureTime, booking.noOfTickets, booking.totalPrice);
+                "<html><b>%s → %s</b> &nbsp;&nbsp;&nbsp; Departure: %s %s &nbsp;&nbsp;&nbsp; Tickets: %d &nbsp;&nbsp;&nbsp; Total: %.2f BDT</html>",
+                booking.flight().source(), booking.flight().destination(), booking.flight().departureDate().toString(), booking.flight().departureTime().toString(), booking.tickets(), booking.totalPrice());
         JLabel basicInfoLabel = new JLabel(basicInfo);
         basicInfoLabel.setFont(new Font("Segoe UI", Font.PLAIN, 16));
 
@@ -188,37 +141,37 @@ public class MyBookings extends JFrame {
         detailsPanel.setBorder(new EmptyBorder(10, 0, 0, 0));
 
         detailsPanel.add(new JLabel("Flight Name:"));
-        detailsPanel.add(new JLabel(booking.flightName));
+        detailsPanel.add(new JLabel(booking.flight().name()));
         detailsPanel.add(new JLabel("Flight Model:"));
-        detailsPanel.add(new JLabel(booking.flightModel));
+        detailsPanel.add(new JLabel(booking.flight().model()));
         detailsPanel.add(new JLabel("Departure Airport:"));
-        detailsPanel.add(new JLabel(booking.departAirportName + " (" + booking.sourceCountry + ")"));
+        detailsPanel.add(new JLabel(booking.flight().departAirport() + " (" + booking.flight().sourceCountry() + ")"));
         detailsPanel.add(new JLabel("Arrival Airport:"));
-        detailsPanel.add(new JLabel(booking.arrivalAirportName + " (" + booking.destinationCountry + ")"));
+        detailsPanel.add(new JLabel(booking.flight().arrivalAirport() + " (" + booking.flight().destinationCountry() + ")"));
         detailsPanel.add(new JLabel("Class:"));
-        detailsPanel.add(new JLabel(booking.flightClass));
+        detailsPanel.add(new JLabel(booking.flight().travelClass()));
         detailsPanel.add(new JLabel("Flight Date:"));
-        detailsPanel.add(new JLabel(booking.flightDate.toString()));
+        detailsPanel.add(new JLabel(booking.flight().departureDate().toString()));
         detailsPanel.add(new JLabel("Departure Time:"));
-        detailsPanel.add(new JLabel(booking.departureTime));
+        detailsPanel.add(new JLabel(booking.flight().departureTime().toString()));
         detailsPanel.add(new JLabel("Arrival Date:"));
-        detailsPanel.add(new JLabel(booking.arrivalDate.toString()));
+        detailsPanel.add(new JLabel(booking.flight().arrivalDate().toString()));
         detailsPanel.add(new JLabel("Arrival Time:"));
-        detailsPanel.add(new JLabel(booking.arrivalTime));
+        detailsPanel.add(new JLabel(booking.flight().arrivalTime().toString()));
         detailsPanel.add(new JLabel("Journey Time:"));
-        detailsPanel.add(new JLabel(booking.journeyTimeTxt + "(hrs)"));
+        detailsPanel.add(new JLabel(booking.flight().journeyHours() + " (hrs)"));
         detailsPanel.add(new JLabel("Number of Stops:"));
-        detailsPanel.add(new JLabel(String.valueOf(booking.noOfStops)));
+        detailsPanel.add(new JLabel(String.valueOf(booking.flight().stops())));
         detailsPanel.add(new JLabel("Transitional Points:"));
-        detailsPanel.add(new JLabel(booking.transitionalPoint == null || booking.transitionalPoint.isEmpty() ? "-" : booking.transitionalPoint));
+        detailsPanel.add(new JLabel(booking.flight().transitPoint() == null || booking.flight().transitPoint().isEmpty() ? "-" : booking.flight().transitPoint()));
         detailsPanel.add(new JLabel("Baggage Policy:"));
-        detailsPanel.add(new JLabel(booking.baggagePolicy));
+        detailsPanel.add(new JLabel(booking.flight().baggagePolicy()));
         detailsPanel.add(new JLabel("Refundability:"));
-        detailsPanel.add(new JLabel(booking.refundability));
+        detailsPanel.add(new JLabel(booking.flight().refundabilityLabel()));
         detailsPanel.add(new JLabel("Price per Ticket:"));
-        detailsPanel.add(new JLabel("$" + booking.pricePerTicket));
+        detailsPanel.add(new JLabel(booking.flight().price() + " BDT"));
         detailsPanel.add(new JLabel("Booking Purchased On:"));
-        detailsPanel.add(new JLabel(booking.dateTime.toString()));
+        detailsPanel.add(new JLabel(booking.bookedAt().toString()));
 
         detailsPanel.setVisible(false);
 
@@ -252,7 +205,7 @@ public class MyBookings extends JFrame {
                     "Are you sure you want to cancel this booking?",
                     "Confirm Cancel", JOptionPane.YES_NO_OPTION);
             if (confirm == JOptionPane.YES_OPTION) {
-                cancelBooking(booking.flightID);
+                cancelBooking(booking.bookingId());
                 loadBookings();
             }
         });
@@ -260,59 +213,19 @@ public class MyBookings extends JFrame {
         return mainPanel;
     }
 
-    private void cancelBooking(int flightID) {
-        String sql = "DELETE FROM bookings WHERE Username = ? AND Flight_ID = ?";
-
-        try (Connection conn = DriverManager.getConnection(DB_URL, USER, PASS);
-             PreparedStatement pst = conn.prepareStatement(sql)) {
-
-            pst.setString(1, username);
-            pst.setInt(2, flightID);
-            int rows = pst.executeUpdate();
-
-            if (rows > 0) {
+    /** Cancels this booking only; the old query deleted every booking of the user on the same flight. */
+    private void cancelBooking(int bookingId) {
+        try {
+            if (app.bookings().cancel(bookingId)) {
                 JOptionPane.showMessageDialog(this, "Booking cancelled successfully.",
                         "Success", JOptionPane.INFORMATION_MESSAGE);
             } else {
                 JOptionPane.showMessageDialog(this, "Failed to cancel booking.",
                         "Error", JOptionPane.ERROR_MESSAGE);
             }
-
-        } catch (SQLException e) {
-            e.printStackTrace();
+        } catch (DataAccessException e) {
             JOptionPane.showMessageDialog(this, "Database error: " + e.getMessage(),
                     "Error", JOptionPane.ERROR_MESSAGE);
         }
-    }
-
-    static class Booking {
-        int flightID;
-        int noOfTickets;
-        double totalPrice;
-        Timestamp dateTime;
-
-        String flightName;
-        String flightModel;
-        String source;
-        String departAirportName;
-        String sourceCountry;
-        String destination;
-        String arrivalAirportName;
-        String destinationCountry;
-        String flightClass;
-        Date flightDate;
-        String departureTime;
-        Date arrivalDate;
-        String arrivalTime;
-        String journeyTimeTxt;
-        int noOfStops;
-        String transitionalPoint;
-        String baggagePolicy;
-        String refundability;
-        double pricePerTicket;
-    }
-
-    public static void main(String[] args) {
-        SwingUtilities.invokeLater(() -> new MyBookings());
     }
 }

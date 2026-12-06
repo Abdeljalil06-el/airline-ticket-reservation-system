@@ -1,5 +1,7 @@
 package airline.ticket.reservation.system.ui;
 
+import airline.ticket.reservation.system.AppContext;
+
 import java.awt.Color;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -7,8 +9,10 @@ import javax.swing.JPanel;
 
 public class LoginOption extends javax.swing.JFrame {
 
-    
-    public LoginOption() {
+    private final AppContext app;
+
+    public LoginOption(AppContext app) {
+        this.app = app;
         initComponents();
         setLocationRelativeTo(null);
     }
@@ -158,9 +162,8 @@ public class LoginOption extends javax.swing.JFrame {
 
     private void UserJPMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_UserJPMouseClicked
         
-        LoginPage sp = new LoginPage();
         setVisible(false);
-        sp.setVisible(true);
+        new LoginPage(app).setVisible(true);
         
     }//GEN-LAST:event_UserJPMouseClicked
 
@@ -179,48 +182,15 @@ public class LoginOption extends javax.swing.JFrame {
     }//GEN-LAST:event_AdminJPMouseExited
 
     private void AdminJPMouseClicked(java.awt.event.MouseEvent evt) {
-    AdminLoginDialog loginDialog = new AdminLoginDialog(this);
+    AdminLoginDialog loginDialog = new AdminLoginDialog(this, app);
     loginDialog.setVisible(true);
     if (loginDialog.isSucceeded()) {
-        // Open AdminPage if login successful
-        AdminPage ap = new AdminPage();
         setVisible(false);
-        ap.setVisible(true);
+        new AdminPage(app).setVisible(true);
     }
 }
 
     
-    public static void main(String args[]) {
-        /* Set the Nimbus look and feel */
-        //<editor-fold defaultstate="collapsed" desc=" Look and feel setting code (optional) ">
-        /* If Nimbus (introduced in Java SE 6) is not available, stay with the default look and feel.
-         * For details see http://download.oracle.com/javase/tutorial/uiswing/lookandfeel/plaf.html 
-         */
-        try {
-            for (javax.swing.UIManager.LookAndFeelInfo info : javax.swing.UIManager.getInstalledLookAndFeels()) {
-                if ("Nimbus".equals(info.getName())) {
-                    javax.swing.UIManager.setLookAndFeel(info.getClassName());
-                    break;
-                }
-            }
-        } catch (ClassNotFoundException ex) {
-            java.util.logging.Logger.getLogger(LoginOption.class.getName()).log(java.util.logging.Level.SEVERE, null, ex);
-        } catch (InstantiationException ex) {
-            java.util.logging.Logger.getLogger(LoginOption.class.getName()).log(java.util.logging.Level.SEVERE, null, ex);
-        } catch (IllegalAccessException ex) {
-            java.util.logging.Logger.getLogger(LoginOption.class.getName()).log(java.util.logging.Level.SEVERE, null, ex);
-        } catch (javax.swing.UnsupportedLookAndFeelException ex) {
-            java.util.logging.Logger.getLogger(LoginOption.class.getName()).log(java.util.logging.Level.SEVERE, null, ex);
-        }
-        //</editor-fold>
-
-        /* Create and display the form */
-        java.awt.EventQueue.invokeLater(new Runnable() {
-            public void run() {
-                new LoginOption().setVisible(true);
-            }
-        });
-    }
 
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private javax.swing.JLabel AdminJL;

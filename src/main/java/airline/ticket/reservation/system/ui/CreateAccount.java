@@ -1,145 +1,66 @@
 package airline.ticket.reservation.system.ui;
 
-//import Backup.LoginPage;
-import java.awt.HeadlessException;
-import java.sql.Connection;
-import java.sql.DriverManager;
-import java.sql.PreparedStatement;
-import java.sql.SQLException;
-import java.util.*;
+import airline.ticket.reservation.system.AppContext;
+import airline.ticket.reservation.system.domain.UserProfile;
+import airline.ticket.reservation.system.persistence.DataAccessException;
+import airline.ticket.reservation.system.validation.UserValidator;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.List;
 import javax.swing.JOptionPane;
 import org.jdesktop.swingx.autocomplete.AutoCompleteDecorator;
-import java.sql.ResultSet;
-import java.util.logging.Level;
-import java.util.logging.Logger;
-
 
 public class CreateAccount extends javax.swing.JFrame {
 
-   
-    public CreateAccount() {
+    private final AppContext app;
+    private final UserValidator validator = new UserValidator(Clock.systemDefaultZone());
+
+    public CreateAccount(AppContext app) {
+        this.app = app;
         initComponents();
-        
-        
-        // Create a Calendar instance to specify the minimum date
-        Calendar cal0 = Calendar.getInstance();
-        Calendar cal = Calendar.getInstance();
 
-        // Set the minimum date to 1st January 2020
-        cal0.set(Calendar.YEAR, 1900);
-        cal0.set(Calendar.MONTH, Calendar.JANUARY);
-        cal0.set(Calendar.DAY_OF_MONTH, 1);
-        Date minDate = cal0.getTime();
-        
-        // Subtract 10 years from the current date
-        cal.add(Calendar.YEAR, -15);
-        Date maxDate = cal.getTime(); // This is 10 years ago from today
+        // Date of birth: from 1 Jan 1900 up to the minimum age (the same rule as the profile screen)
+        Calendar oldest = Calendar.getInstance();
+        oldest.set(1900, Calendar.JANUARY, 1);
+        Calendar youngest = Calendar.getInstance();
+        youngest.add(Calendar.YEAR, -UserValidator.MIN_AGE);
+        DOB.setMinSelectableDate(oldest.getTime());
+        DOB.setMaxSelectableDate(youngest.getTime());
 
-        // Set the maximum selectable date to 10 years ago
-        DOB.setMaxSelectableDate(maxDate);
-
-        // Set the minimum selectable date to 1st Jan 2020
-        DOB.setMinSelectableDate(minDate);
-        
-        
-        AutoCompleteDecorator.decorate(CountryCB);  //Auto Complete ComboBox
-        
+        AutoCompleteDecorator.decorate(CountryCB);
     }
 
-    
-    @SuppressWarnings("unchecked")
-    String firstName,lastName,genderM,genderF,phn,userName,passport;
-        char[] password,confirmPassword;
-        Object country;
-        Date dob;
-    
-    public boolean validation(){
-        
-        
-        firstName=FirstNameTXT.getText();
-        lastName=LastNameTXT.getText();
-        genderM=MaleBtn.getText();
-        genderF=FemaleBtn.getActionCommand();
-        dob=DOB.getDate();
-        country=CountryCB.getSelectedItem();
-        phn=PhnTXT.getText();
-        userName=UserNameTXT.getText();
-        passport=PassportTXT.getText();
-        password=PassJField.getPassword();
-        confirmPassword=ConfirmPassJField.getPassword();//.toString()
-        
-        if(firstName.equals(""))
-        {
-            JOptionPane.showMessageDialog(this,"Please enter First Name");
-            return false;
-        }
-        
-        if(lastName.equals(""))
-        {
-            JOptionPane.showMessageDialog(this,"Please enter Last Name");
-            return false;
-        }
-        
-        if(!MaleBtn.isSelected() && !FemaleBtn.isSelected())
-        {
-            JOptionPane.showMessageDialog(this,"Please select your gender");
-            return false;
-        }
-        
-        if(dob==null)
-        {
-            JOptionPane.showMessageDialog(this,"Please enter Date of Birth");
-            return false;
-        }
-        
-        if(phn.equals(""))
-        {
-            JOptionPane.showMessageDialog(this,"Please enter Contact Number");
-            return false;
-        }
-        
-        if(userName.equals(""))
-        {
-            JOptionPane.showMessageDialog(this,"Please enter User Name");
-            return false;
-        }
-        
-        if(passport.equals(""))
-        {
-            JOptionPane.showMessageDialog(this,"Please enter Passport No");
-            return false;
-            
-        }
-        
-        if(password.equals(""))
-        {
-            JOptionPane.showMessageDialog(this,"Please enter Password");
-            
-            
-            return false;
-        }
-        
-        if (password.length < 6) {
-            JOptionPane.showMessageDialog(null, "Password must be at least 6 characters.");
-            return false;
-        }
+    private UserProfile readForm() {
+        Date dob = DOB.getDate();
+        LocalDate dateOfBirth = dob == null ? null : dob.toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
+        String gender = MaleBtn.isSelected() ? MaleBtn.getText() : FemaleBtn.isSelected() ? FemaleBtn.getText() : "";
+        Object country = CountryCB.getSelectedItem();
+        return new UserProfile(UserNameTXT.getText().trim(), FirstNameTXT.getText().trim(),
+                LastNameTXT.getText().trim(), gender, dateOfBirth, country == null ? "" : country.toString(),
+                PhnTXT.getText().trim(), PassportTXT.getText().trim());
+    }
 
-        
-        if(!Arrays.equals(confirmPassword, password))
-        {
-            JOptionPane.showMessageDialog(this,"Password not matched");
+    /** Shows every problem at once instead of one dialog per field. */
+    private boolean validation(UserProfile profile) {
+        List<String> errors = new ArrayList<>(validator.validateProfile(profile));
+        errors.addAll(validator.validateNewPassword(new String(PassJField.getPassword()),
+                new String(ConfirmPassJField.getPassword())));
+        if (!agreeCheck.isSelected()) {
+            errors.add("Please agree with our terms and conditions");
+        }
+        if (!errors.isEmpty()) {
+            JOptionPane.showMessageDialog(this, "- " + String.join("\n- ", errors), "Please check the form",
+                    JOptionPane.WARNING_MESSAGE);
             return false;
         }
-        if(!agreeCheck.isSelected())
-        {
-            JOptionPane.showMessageDialog(this,"Please agree with our terms and condition");
-            return false;
-        }
-        
         return true;
-        
     }
-    
+
+    @SuppressWarnings("unchecked")
     // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents
     private void initComponents() {
 
@@ -273,11 +194,6 @@ public class CreateAccount extends javax.swing.JFrame {
 
         NxtBtn.setFont(new java.awt.Font("Segoe UI", 1, 12)); // NOI18N
         NxtBtn.setText("Next");
-        NxtBtn.addMouseListener(new java.awt.event.MouseAdapter() {
-            public void mouseClicked(java.awt.event.MouseEvent evt) {
-                NxtBtnMouseClicked(evt);
-            }
-        });
         NxtBtn.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
                 NxtBtnActionPerformed(evt);
@@ -423,152 +339,52 @@ public class CreateAccount extends javax.swing.JFrame {
     }// </editor-fold>//GEN-END:initComponents
 
     private void BackBtnMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_BackBtnMouseClicked
-        LoginPage sp = new LoginPage();
         setVisible(false);
-
-        sp.setVisible(true);
-        //dispose();
-        
+        new LoginPage(app).setVisible(true);
     }//GEN-LAST:event_BackBtnMouseClicked
 
     private void CountryCBActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_CountryCBActionPerformed
-        // TODO add your handling code here:
+        // no action needed when the country changes
     }//GEN-LAST:event_CountryCBActionPerformed
 
+    /**
+     * The only handler of the Next button. The button used to have a second (mouse click) handler
+     * that went back to the login screen even when validation failed or the account was not saved.
+     */
     private void NxtBtnActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_NxtBtnActionPerformed
-            
-        
-        if (validation()){   
-           
-      
-        //-------------------------------------------------------------Database Connection------------------------------------------------------------------------   
-        
-        
-             try{
-                 
-            //register driver      
-            Class.forName("com.mysql.cj.jdbc.Driver");
-
-            //connect database
-            Connection con = DriverManager.getConnection("jdbc:mysql://localhost:3306/horizon", "root", "");
-            
-                 PreparedStatement ps;
-                          ps = con.prepareStatement("INSERT INTO user_details (`UserName`, `FirstName`, `LastName`, `Gender`, `DateOfBirth`, `Country`, `ContactNo`, `PassportNo`, `Password`)"
-                                                  + " VALUES (?,?,?,?,?,?,?,?,?)");
-
-                        ps.setString(1, userName);
-                        ps.setString(2, firstName);
-                        ps.setString(3, lastName);
-
-                        if (MaleBtn.isSelected()) {
-                             ps.setString(4, MaleBtn.getText());
-                        } else {
-                             ps.setString(4, FemaleBtn.getText());
-                        }
-
-                        ps.setDate(5, new java.sql.Date(dob.getTime())); // Cast dob to java.sql.Date
-                        ps.setString(6, CountryCB.getSelectedItem().toString()); // Get selected country as string
-                        ps.setString(7, phn);
-                        ps.setString(8, passport);
-                        ps.setString(9, String.copyValueOf(password));
-                        
-                         // 🔐 Username Check
-                        if (isUsernameTaken(con, userName)) {
-                            JOptionPane.showMessageDialog(null, "Username already exists. Please choose another.");
-                            return;
-                        }
-
-                        // 📱 Phone Format Check
-                        if (!isPhoneValid(phn)) {
-                            JOptionPane.showMessageDialog(null, "Phone number must be exactly 11 digits.");
-                            return;
-                        }
-
-                        // 🛂 Passport Format Check
-                        if (!isPassportValid(passport)) {
-                            JOptionPane.showMessageDialog(null, "Invalid passport number format. It must be 6–9 alphanumeric characters.");
-                            return;
-                        }
-
-                 ps.executeUpdate();
-
-                 
-                JOptionPane.showMessageDialog(this,"Successfully Create Account");
-                
-                LoginPage sp = new LoginPage();
-                setVisible(false);
-                sp.setVisible(true);
-            
-             } catch (HeadlessException | ClassNotFoundException | SQLException e){
-            System.out.println(e);//JOptionPane.showMessageDialog(null,"name : "+name+" password : "+pass);
-            JOptionPane.showMessageDialog(this,"Can not create account");
-          
-            } catch (Exception ex) {
-                Logger.getLogger(CreateAccount.class.getName()).log(Level.SEVERE, null, ex);
+        UserProfile profile = readForm();
+        if (!validation(profile)) {
+            return;
+        }
+        try {
+            if (app.users().exists(profile.username())) {
+                JOptionPane.showMessageDialog(this, "Username already exists. Please choose another.");
+                return;
             }
-             
-        }       
-             
+            if (app.users().passportExists(profile.passportNo())) {
+                JOptionPane.showMessageDialog(this, "An account with this passport number already exists.");
+                return;
+            }
+            app.auth().register(profile, new String(PassJField.getPassword()));
+            JOptionPane.showMessageDialog(this, "Successfully Create Account");
+            setVisible(false);
+            new LoginPage(app).setVisible(true);
+        } catch (DataAccessException e) {
+            JOptionPane.showMessageDialog(this, "Can not create account");
+        }
     }//GEN-LAST:event_NxtBtnActionPerformed
 
     private void MaleBtnActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_MaleBtnActionPerformed
-        // TODO add your handling code here:
+        // gender is read when the form is submitted
     }//GEN-LAST:event_MaleBtnActionPerformed
 
-    private void NxtBtnMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_NxtBtnMouseClicked
-       
-        
-        setVisible(false);
-        LoginPage sp = new LoginPage();
-        sp.setVisible(true);
-    }//GEN-LAST:event_NxtBtnMouseClicked
-
-        
-
-          private boolean isUsernameTaken(Connection con, String username) throws Exception {
-              
-                String query = "SELECT * FROM user_details WHERE `UserName` = ?";
-                PreparedStatement ps = con.prepareStatement(query);
-                ps.setString(1, username);
-                ResultSet rs = ps.executeQuery();
-                return rs.next();
-            }
-
-            private boolean isPhoneValid(String phone) {
-                return phone.matches("\\d{11}");  // accepts only 11-digit numbers
-                
-                  // 'this' should be the parent JFrame (e.g., MainForm.this)
-
-            }
-
-            private boolean isPassportValid(String passport) {
-                return passport.matches("[a-zA-Z0-9]{6,9}");  // alphanumeric, 6–9 characters
-            }
-            
-            
-
-    
     private void FirstNameTXTActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_FirstNameTXTActionPerformed
-        // TODO add your handling code here:
+        // no action on Enter
     }//GEN-LAST:event_FirstNameTXTActionPerformed
 
     private void phnOTPActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_phnOTPActionPerformed
-        // TODO add your handling code here:
-        
-                
+        JOptionPane.showMessageDialog(this, "Enter an 11-digit mobile number, for example 01712345678.");
     }//GEN-LAST:event_phnOTPActionPerformed
-
-    
-    
-    public static void main(String args[]) {
-        
-        CreateAccount ca = new CreateAccount();
-        
-        java.awt.EventQueue.invokeLater(() -> {
-            new CreateAccount().setVisible(true);
-        });
-    }
-
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private javax.swing.JButton BackBtn;
     private javax.swing.ButtonGroup ButtonGroup;

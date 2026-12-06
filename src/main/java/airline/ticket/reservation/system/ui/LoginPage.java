@@ -1,122 +1,30 @@
 package airline.ticket.reservation.system.ui;
 
-import javax.swing.*;     
+import airline.ticket.reservation.system.AppContext;
+import airline.ticket.reservation.system.persistence.DataAccessException;
 import java.awt.Color;
 import javax.swing.*;
-import java.sql.*;
-import java.awt.BorderLayout;
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.util.Properties;
-import javax.crypto.Cipher;
-import javax.crypto.spec.SecretKeySpec;
-import java.util.Base64;
-
 
 public class LoginPage extends javax.swing.JFrame {
 
-   
-    public LoginPage() {
+    private final AppContext app;
+    public LoginPage(AppContext app) {
+        this.app = app;
         initComponents();
-        
-        loadSavedCredentials();
-       
+        app.rememberMe().rememberedUsername().ifPresent(name -> {
+            UsernameTXT.setText(name);
+            CheckBox.setSelected(true);
+        });
     }
-    
-        private static final String SECRET_KEY = "HorizonSecretKey"; // Must be 16 characters
 
-        private String encrypt(String data) throws Exception {
-            SecretKeySpec key = new SecretKeySpec(SECRET_KEY.getBytes(), "AES");
-            Cipher cipher = Cipher.getInstance("AES");
-            cipher.init(Cipher.ENCRYPT_MODE, key);
-            byte[] encrypted = cipher.doFinal(data.getBytes());
-            return Base64.getEncoder().encodeToString(encrypted);
-        }
-
-        private String decrypt(String encryptedData) throws Exception {
-            SecretKeySpec key = new SecretKeySpec(SECRET_KEY.getBytes(), "AES");
-            Cipher cipher = Cipher.getInstance("AES");
-            cipher.init(Cipher.DECRYPT_MODE, key);
-            byte[] decoded = Base64.getDecoder().decode(encryptedData);
-            byte[] decrypted = cipher.doFinal(decoded);
-            return new String(decrypted);
-        }
-
-        private void saveCredentials() {
-            try {
-                Properties props = new Properties();
-                File file = new File("login.properties");
-
-                String username = UsernameTXT.getText().trim();
-                String password = new String(PasswordTXT.getPassword()).trim();
-
-                if (CheckBox.isSelected()) {
-                    props.setProperty("username", encrypt(username));
-                    props.setProperty("password", encrypt(password));
-                    props.setProperty("remember", "true");
-                } else {
-                    props.setProperty("username", "");
-                    props.setProperty("password", "");
-                    props.setProperty("remember", "false");
-                }
-
-                FileOutputStream out = new FileOutputStream(file);
-                props.store(out, "Login Details");
-                out.close();
-                System.out.println("Encrypted and saved login.properties");
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
-        }
-    
-        public void loadSavedCredentials() {
-            try {
-                Properties props = new Properties();
-                File file = new File("login.properties");
-                if (file.exists()) {
-                    FileInputStream in = new FileInputStream(file);
-                    props.load(in);
-                    in.close();
-
-                    boolean remember = Boolean.parseBoolean(props.getProperty("remember", "false"));
-                    CheckBox.setSelected(remember);
-
-                    if (remember) {
-                        String encryptedUsername = props.getProperty("username", "");
-                        String encryptedPassword = props.getProperty("password", "");
-                        UsernameTXT.setText(decrypt(encryptedUsername));
-                        PasswordTXT.setText(decrypt(encryptedPassword));
-                    }
-                }
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
-        }
-
-    
-    @SuppressWarnings("unchecked")
-    
-    
-     void isEnter(JPanel btn){
-        btn.setBackground(new Color(0,153,255));
+    void isEnter(JPanel btn) {
+        btn.setBackground(new Color(0, 153, 255));
     }
-    
-    void isExit(JPanel btn){
-        btn.setBackground(new Color(0,51,204));
-    }
-    
-    // These methods let the assistant fill in the signup form
-public void setUsername(String username) {
-    UsernameTXT.setText(username);  // Make sure this matches your actual variable
-}
 
-public void setPassword(String password) {
-    PasswordTXT.setText(password);  // Make sure this matches your actual variable
-}
-    
-    
+    void isExit(JPanel btn) {
+        btn.setBackground(new Color(0, 51, 204));
+    }
+
     // <editor-fold defaultstate="collapsed" desc="Generated Code">                          
     private void initComponents() {
 
@@ -432,75 +340,38 @@ public void setPassword(String password) {
         
     }                                           
 
-    private void CreateAccountJPMouseClicked(java.awt.event.MouseEvent evt) {                                             
-        
-        
-        
-        CreateAccount ca = new CreateAccount();
+    private void CreateAccountJPMouseClicked(java.awt.event.MouseEvent evt) {
         setVisible(false);
-        
-        ca.setVisible(true);
-      //dispose();
-        
-    }                                            
-
-    private void ForgetPasswordJPMouseClicked(java.awt.event.MouseEvent evt) {
-    String username = JOptionPane.showInputDialog(this, "Enter your username:");
-
-    if (username == null || username.trim().isEmpty()) {
-        JOptionPane.showMessageDialog(this, "Username is required to reset the password.");
-        return;
+        new CreateAccount(app).setVisible(true);
     }
 
-    try {
-        // 1. Connect to DB
-        Class.forName("com.mysql.cj.jdbc.Driver");
-        Connection con = DriverManager.getConnection("jdbc:mysql://localhost:3306/horizon", "root", "");
-
-        // 2. Check if username exists
-        String checkQuery = "SELECT * FROM user_details WHERE UserName = ?";
-        PreparedStatement checkStmt = con.prepareStatement(checkQuery);
-        checkStmt.setString(1, username);
-        ResultSet rs = checkStmt.executeQuery();
-
-        if (rs.next()) {
-            // 3. Ask for new password
-            String newPassword = JOptionPane.showInputDialog(this, "Enter your new password:");
-
-            if (newPassword == null || newPassword.trim().isEmpty()) {
-                JOptionPane.showMessageDialog(this, "Password cannot be empty.");
-                return;
-            }
-
-            // 4. Update password in DB
-            String updateQuery = "UPDATE user_details SET Password = ? WHERE UserName = ?";
-            PreparedStatement updateStmt = con.prepareStatement(updateQuery);
-            updateStmt.setString(1, newPassword);
-            updateStmt.setString(2, username);
-            int updated = updateStmt.executeUpdate();
-
-            if (updated > 0) {
+    /** Password reset now asks for the passport number too, so knowing a username is not enough. */
+    private void ForgetPasswordJPMouseClicked(java.awt.event.MouseEvent evt) {
+        JTextField usernameField = new JTextField(UsernameTXT.getText().trim());
+        JTextField passportField = new JTextField();
+        JPasswordField newPasswordField = new JPasswordField();
+        Object[] form = {"Username:", usernameField, "Passport number:", passportField, "New password:", newPasswordField};
+        int choice = JOptionPane.showConfirmDialog(this, form, "Reset password", JOptionPane.OK_CANCEL_OPTION);
+        if (choice != JOptionPane.OK_OPTION) {
+            return;
+        }
+        String username = usernameField.getText().trim();
+        String passport = passportField.getText().trim();
+        String newPassword = new String(newPasswordField.getPassword());
+        if (username.isEmpty() || passport.isEmpty() || newPassword.isBlank()) {
+            JOptionPane.showMessageDialog(this, "All fields are required to reset the password.");
+            return;
+        }
+        try {
+            if (app.auth().resetPassword(username, passport, newPassword)) {
                 JOptionPane.showMessageDialog(this, "Password reset successful!");
             } else {
-                JOptionPane.showMessageDialog(this, "Password reset failed.");
+                JOptionPane.showMessageDialog(this, "Username and passport number do not match.");
             }
-
-            updateStmt.close();
-        } else {
-            JOptionPane.showMessageDialog(this, "Username not found.");
+        } catch (DataAccessException e) {
+            JOptionPane.showMessageDialog(this, "Could not reach the database. Please try again.");
         }
-
-        rs.close();
-        checkStmt.close();
-        con.close();
-
-    } catch (Exception e) {
-        e.printStackTrace();
-        JOptionPane.showMessageDialog(this, "An error occurred while resetting password.");
     }
-}
-                                            
-
     private void ForgetPasswordJPMouseEntered(java.awt.event.MouseEvent evt) {                                              
         
         JPanel enter = ForgetPasswordJP;
@@ -558,110 +429,45 @@ public void setPassword(String password) {
         // TODO add your handling code here:
     }                                           
 
-    private void LoginJPMouseClicked(java.awt.event.MouseEvent evt) {                                     
-         
-        
-        
-    }                                    
+    private void LoginJPMouseClicked(java.awt.event.MouseEvent evt) {
+        // the panel itself has no action; the Login button below does the work
+    }
 
-    private void jButton1ActionPerformed(java.awt.event.ActionEvent evt) {   
-        
-       
-             var name = UsernameTXT.getText();
-             var pass = new String(PasswordTXT.getPassword());
-             
-             
-
-             if (name.isEmpty() || pass.isEmpty()) {
-                JOptionPane.showMessageDialog(null, "Please enter both username and password.");
-                return;
-}
-        
-
-
-        //var pass = new String(PasswordTXT.getPassword());
-
-        
-        try {
-            // Load MySQL JDBC Driver
-            Class.forName("com.mysql.cj.jdbc.Driver");
-            // Database Connection
-            Connection con = DriverManager.getConnection("jdbc:mysql://localhost:3306/horizon", "root", "");
-
-            // Use PreparedStatement to prevent SQL injection
-            String query = "SELECT * FROM user_details WHERE `UserName` = ? AND `Password` = ?";
-            PreparedStatement pstmt = con.prepareStatement(query);
-            pstmt.setString(1, name);  // Set username
-            pstmt.setString(2, pass);  // Set password
-
-            ResultSet rs = pstmt.executeQuery();
-
-            if (rs.next()) {
-                
-                System.out.println("Successful login");
-                SessionManager.setUsername(name);
-                
-                saveCredentials();
-                System.out.println("Saved to: " + new File("login.properties").getAbsolutePath());
-
-
-
-                // Close login window and open the main page
-                setVisible(false);
-                MainPage mp = new MainPage();
-                mp.setVisible(true);
-            } else {
-                System.out.println("Login failed");
-                JOptionPane.showMessageDialog(null, "Username and password do not match");
-            }
-
-            // Close resources
-            rs.close();
-            pstmt.close();
-            con.close();
-        } catch (Exception e) {
-            e.printStackTrace(); // Prints the full stack trace for easier debugging
-            JOptionPane.showMessageDialog(null, "An error occurred during login. Please try again.");
+    private void jButton1ActionPerformed(java.awt.event.ActionEvent evt) {
+        String name = UsernameTXT.getText().trim();
+        String pass = new String(PasswordTXT.getPassword());
+        if (name.isEmpty() || pass.isEmpty()) {
+            JOptionPane.showMessageDialog(this, "Please enter both username and password.");
+            return;
         }
-        
-        
-      
-    }                                        
+        try {
+            if (!app.auth().login(name, pass)) {
+                JOptionPane.showMessageDialog(this, "Username and password do not match");
+                return;
+            }
+            if (CheckBox.isSelected()) {
+                app.rememberMe().remember(name);
+            } else {
+                app.rememberMe().forget();
+            }
+            setVisible(false);
+            new MainPage(app).setVisible(true);
+        } catch (DataAccessException e) {
+            JOptionPane.showMessageDialog(this, "Could not reach the database. Please try again.");
+        }
+    }
 
-    private void HideIconJLMouseClicked(java.awt.event.MouseEvent evt) {                                        
-                                              
-
-        PasswordTXT.setEchoChar((char)0);
-
-        JLabel hi = HideIconJL;
-        hi.setVisible(false);
-
-        JLabel si = ShowIconJL;
-        si.setVisible(true);
-        
+    private void HideIconJLMouseClicked(java.awt.event.MouseEvent evt) {
+        PasswordTXT.setEchoChar((char) 0);
+        HideIconJL.setVisible(false);
+        ShowIconJL.setVisible(true);
     }
 
     public void clearLoginFields() {
-            UsernameTXT.setText("");
-            PasswordTXT.setText("");
-            CheckBox.setSelected(false);
-        }
-    
-    
-
-
-    
-    public static void main(String args[]) {
-        java.awt.EventQueue.invokeLater(new Runnable() {
-            @Override
-            public void run() {
-                LoginPage sp=new LoginPage();
-                sp.setVisible(true);
-                //sp.loadSavedCredentials();
-            }
-        });
+        UsernameTXT.setText("");
+        PasswordTXT.setText("");
+        CheckBox.setSelected(false);
     }
-
     // Variables declaration - do not modify                     
     private javax.swing.JLabel CA_JL;
     private javax.swing.JCheckBox CheckBox;
@@ -688,9 +494,5 @@ public void setPassword(String password) {
     javax.swing.JButton jButton1;
     private javax.swing.JLabel passJL;
     private javax.swing.JLabel unJL;
-    // End of variables declaration                   
-
-    private void isVisible(boolean b) {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
-    }
+    // End of variables declaration
 }

@@ -1,21 +1,19 @@
-/*
- * Click nbfs://nbhost/SystemFileSystem/Templates/Licenses/license-default.txt to change this license
- * Click nbfs://nbhost/SystemFileSystem/Templates/Classes/Class.java to edit this template
- */
 package airline.ticket.reservation.system.ui;
 
+import airline.ticket.reservation.system.AppContext;
+import airline.ticket.reservation.system.persistence.DataAccessException;
 import javax.swing.*;
 import java.awt.*;
-import java.awt.event.*;
-import java.sql.*;
 
 public class AdminLoginDialog extends JDialog {
     private JTextField empIdField;
     private JPasswordField passwordField;
     private boolean succeeded;
+    private final AppContext app;
 
-    public AdminLoginDialog(Frame parent) {
+    public AdminLoginDialog(Frame parent, AppContext app) {
         super(parent, "Admin Login", true);
+        this.app = app;
         setLayout(new BorderLayout());
 
         JPanel panel = new JPanel(new GridLayout(2, 2, 10, 10));
@@ -63,23 +61,12 @@ public class AdminLoginDialog extends JDialog {
     }
 
     private boolean authenticate(String empId, String password) {
-        try (Connection conn = getConnection();
-             PreparedStatement ps = conn.prepareStatement("SELECT * FROM employee_login WHERE Emp_ID = ? AND Password = ?")) {
-            ps.setString(1, empId);
-            ps.setString(2, password);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next();
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
+        try {
+            return app.auth().adminLogin(empId, password);
+        } catch (DataAccessException e) {
             JOptionPane.showMessageDialog(this, "Database connection error", "Error", JOptionPane.ERROR_MESSAGE);
             return false;
         }
-    }
-
-    private Connection getConnection() throws Exception {
-        Class.forName("com.mysql.cj.jdbc.Driver");
-        return DriverManager.getConnection("jdbc:mysql://localhost:3306/horizon", "root", "");
     }
 
     public boolean isSucceeded() {

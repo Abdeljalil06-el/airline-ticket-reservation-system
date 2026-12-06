@@ -1,16 +1,21 @@
 package airline.ticket.reservation.system.ui;
 
+import airline.ticket.reservation.system.AppContext;
+import airline.ticket.reservation.system.domain.UserProfile;
+import airline.ticket.reservation.system.persistence.DataAccessException;
+import airline.ticket.reservation.system.validation.UserValidator;
 import com.toedter.calendar.JDateChooser;
 
 import javax.swing.*;
 import javax.swing.border.*;
 import java.awt.*;
 import java.awt.event.*;
-import java.sql.*;
+import java.time.Clock;
 import java.time.LocalDate;
-import java.time.Period;
+import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.Date;
-import java.util.regex.Pattern;
+import java.util.List;
 
 public class MyDetails extends JFrame {
     private JTextField txtFirstName, txtLastName, txtContactNo, txtPassportNo;
@@ -26,8 +31,12 @@ public class MyDetails extends JFrame {
     private JDateChooser dateChooserDOB; // New date chooser for DOB
     private JLabel lblNewPassword, lblOldPassword; // Make labels accessible
 
-    public MyDetails() {
-        username = SessionManager.getUsername();
+    private final AppContext app;
+    private final UserValidator validator = new UserValidator(Clock.systemDefaultZone());
+
+    public MyDetails(AppContext app) {
+        this.app = app;
+        this.username = app.session().requireUsername();
         setTitle("My Details");
         setSize(1000, 500);
         setResizable(false);
@@ -162,16 +171,22 @@ public class MyDetails extends JFrame {
         btnModify.addActionListener(e -> setModifyMode(true));
 
         btnSave.addActionListener(e -> {
-            if (!validateInputs()) return;
-
-            String oldPassword = new String(txtOldPassword.getPassword());
-            if (!verifyPassword(oldPassword)) {
-                JOptionPane.showMessageDialog(this, "Incorrect current password.");
-                return;
-            }
-
+            UserProfile profile = readForm();
             String newPass = new String(txtNewPassword.getPassword()).trim();
-            updateDetails(newPass.isEmpty() ? null : newPass);
+            if (!validateInputs(profile, newPass)) return;
+            try {
+                if (!app.auth().checkPassword(username, new String(txtOldPassword.getPassword()))) {
+                    JOptionPane.showMessageDialog(this, "Incorrect current password.");
+                    return;
+                }
+                app.users().updateProfile(profile);
+                if (!newPass.isEmpty()) {
+                    app.auth().changePassword(username, newPass);
+                }
+                JOptionPane.showMessageDialog(this, "Details updated successfully!");
+            } catch (DataAccessException ex) {
+                JOptionPane.showMessageDialog(this, "Error updating details: " + ex.getMessage());
+            }
             loadUserDetails();
             setModifyMode(false);
         });
@@ -182,7 +197,7 @@ public class MyDetails extends JFrame {
                 setModifyMode(false);
             } else {
                 dispose();
-                new MainPage().setVisible(true);
+                new MainPage(app).setVisible(true);
             }
         });
 
@@ -302,52 +317,32 @@ public class MyDetails extends JFrame {
     }
 
     private void loadUserDetails() {
-        try (Connection conn = DriverManager.getConnection("jdbc:mysql://localhost:3306/horizon", "root", "");
-             PreparedStatement stmt = conn.prepareStatement("SELECT * FROM user_details WHERE Username = ?")) {
-            stmt.setString(1, username);
-            ResultSet rs = stmt.executeQuery();
-            if (rs.next()) {
-                lblUsernameValue.setText(rs.getString("Username"));
-
-                String firstName = rs.getString("FirstName");
-                lblFirstNameValue.setText(firstName);
-                txtFirstName.setText(firstName);
-
-                String lastName = rs.getString("LastName");
-                lblLastNameValue.setText(lastName);
-                txtLastName.setText(lastName);
-
-                String gender = rs.getString("Gender");
-                lblGenderValue.setText(gender);
-                rbtnMale.setSelected("Male".equalsIgnoreCase(gender));
-                rbtnFemale.setSelected("Female".equalsIgnoreCase(gender));
-
-                String dob = rs.getString("DateOfBirth");
-                lblDOBValue.setText(dob);
-                try {
-                    Date parsedDate = java.sql.Date.valueOf(dob);
-                    dateChooserDOB.setDate(parsedDate);
-                } catch (Exception ex) {
-                    dateChooserDOB.setDate(null);
-                }
-
-                String country = rs.getString("Country");
-                lblCountryValue.setText(country);
-                cmbCountry.setSelectedItem(country);
-
-                String contact = rs.getString("ContactNo");
-                lblContactNoValue.setText(contact);
-                txtContactNo.setText(contact);
-
-                String passport = rs.getString("PassportNo");
-                lblPassportNoValue.setText(passport);
-                txtPassportNo.setText(passport);
-
-                clearPasswords();
-            }
-        } catch (SQLException ex) {
+        try {
+            app.users().findByUsername(username).ifPresent(this::showProfile);
+        } catch (DataAccessException ex) {
             JOptionPane.showMessageDialog(this, "Error loading details: " + ex.getMessage());
         }
+    }
+
+    private void showProfile(UserProfile p) {
+        lblUsernameValue.setText(p.username());
+        lblFirstNameValue.setText(p.firstName());
+        txtFirstName.setText(p.firstName());
+        lblLastNameValue.setText(p.lastName());
+        txtLastName.setText(p.lastName());
+        lblGenderValue.setText(p.gender());
+        rbtnMale.setSelected("Male".equalsIgnoreCase(p.gender()));
+        rbtnFemale.setSelected("Female".equalsIgnoreCase(p.gender()));
+        lblDOBValue.setText(p.dateOfBirth() == null ? "" : p.dateOfBirth().toString());
+        dateChooserDOB.setDate(p.dateOfBirth() == null ? null
+                : Date.from(p.dateOfBirth().atStartOfDay(ZoneId.systemDefault()).toInstant()));
+        lblCountryValue.setText(p.country());
+        cmbCountry.setSelectedItem(p.country());
+        lblContactNoValue.setText(p.contactNo());
+        txtContactNo.setText(p.contactNo());
+        lblPassportNoValue.setText(p.passportNo());
+        txtPassportNo.setText(p.passportNo());
+        clearPasswords();
     }
 
     private void clearPasswords() {
@@ -355,96 +350,29 @@ public class MyDetails extends JFrame {
         txtNewPassword.setText("");
     }
 
-    private boolean verifyPassword(String password) {
-        try (Connection conn = DriverManager.getConnection("jdbc:mysql://localhost:3306/horizon", "root", "");
-             PreparedStatement stmt = conn.prepareStatement("SELECT Password FROM user_details WHERE Username = ?")) {
-            stmt.setString(1, username);
-            ResultSet rs = stmt.executeQuery();
-            if (rs.next()) {
-                return password.equals(rs.getString("Password"));
-            }
-        } catch (SQLException ex) {
-            JOptionPane.showMessageDialog(this, "Error verifying password: " + ex.getMessage());
-        }
-        return false;
+    private UserProfile readForm() {
+        Date dob = dateChooserDOB.getDate();
+        LocalDate dateOfBirth = dob == null ? null : dob.toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
+        return new UserProfile(username, txtFirstName.getText().trim(), txtLastName.getText().trim(),
+                rbtnMale.isSelected() ? "Male" : rbtnFemale.isSelected() ? "Female" : "",
+                dateOfBirth, (String) cmbCountry.getSelectedItem(), txtContactNo.getText().trim(),
+                txtPassportNo.getText().trim());
     }
 
-    private boolean validateInputs() {
-        String firstName = txtFirstName.getText().trim();
-        String lastName = txtLastName.getText().trim();
-        Date dob = dateChooserDOB.getDate();
-        String country = (String) cmbCountry.getSelectedItem();
-        String contactNo = txtContactNo.getText().trim();
-        String passportNo = txtPassportNo.getText().trim();
-
-        if (firstName.isEmpty() || !Pattern.matches("[a-zA-Z]+", firstName)) {
-            JOptionPane.showMessageDialog(this, "Invalid first name.");
-            return false;
+    /** Same rules as registration, from {@link UserValidator} (they used to differ). */
+    private boolean validateInputs(UserProfile profile, String newPassword) {
+        List<String> errors = new ArrayList<>(validator.validateProfile(profile));
+        if (!newPassword.isEmpty()) {
+            errors.addAll(validator.validateNewPassword(newPassword, newPassword));
         }
-        if (lastName.isEmpty() || !Pattern.matches("[a-zA-Z]+", lastName)) {
-            JOptionPane.showMessageDialog(this, "Invalid last name.");
-            return false;
+        if (new String(txtOldPassword.getPassword()).isBlank()) {
+            errors.add("Please enter current password to save changes");
         }
-        if (dob == null || Period.between(LocalDate.of(dob.getYear() + 1900, dob.getMonth() + 1, dob.getDate()), LocalDate.now()).getYears() < 18) {
-            JOptionPane.showMessageDialog(this, "You must be at least 18 years old.");
-            return false;
-        }
-        if (country == null || country.isEmpty()) {
-            JOptionPane.showMessageDialog(this, "Please select a country.");
-            return false;
-        }
-        if (!Pattern.matches("\\d{10}", contactNo)) {
-            JOptionPane.showMessageDialog(this, "Contact number must be exactly 10 digits.");
-            return false;
-        }
-        if (!passportNo.matches("^[a-zA-Z0-9]{6,9}$")) {
-            JOptionPane.showMessageDialog(this, "Invalid passport number.");
-            return false;
-        }
-
-        String newPass = new String(txtNewPassword.getPassword()).trim();
-        if (!newPass.isEmpty()) {
-            if (newPass.length() < 6) {
-                JOptionPane.showMessageDialog(this, "New password must be at least 6 characters.");
-                return false;
-            }
-        }
-        String oldPass = new String(txtOldPassword.getPassword()).trim();
-        if (oldPass.isEmpty()) {
-            JOptionPane.showMessageDialog(this, "Please enter current password to save changes.");
+        if (!errors.isEmpty()) {
+            JOptionPane.showMessageDialog(this, "- " + String.join("\n- ", errors), "Invalid input",
+                    JOptionPane.WARNING_MESSAGE);
             return false;
         }
         return true;
-    }
-
-    private void updateDetails(String newPassword) {
-        try (Connection conn = DriverManager.getConnection("jdbc:mysql://localhost:3306/horizon", "root", "");
-             PreparedStatement stmt = conn.prepareStatement("UPDATE user_details SET FirstName=?, LastName=?, Gender=?, DateOfBirth=?, Country=?, ContactNo=?, PassportNo=?, Password=IFNULL(?, Password) WHERE Username=?")) {
-
-            stmt.setString(1, txtFirstName.getText().trim());
-            stmt.setString(2, txtLastName.getText().trim());
-            stmt.setString(3, rbtnMale.isSelected() ? "Male" : "Female");
-            stmt.setDate(4, new java.sql.Date(dateChooserDOB.getDate().getTime()));
-            stmt.setString(5, (String) cmbCountry.getSelectedItem());
-            stmt.setString(6, txtContactNo.getText().trim());
-            stmt.setString(7, txtPassportNo.getText().trim());
-            stmt.setString(8, newPassword);
-            stmt.setString(9, username);
-
-            int affectedRows = stmt.executeUpdate();
-            if (affectedRows > 0) {
-                JOptionPane.showMessageDialog(this, "Details updated successfully!");
-                clearPasswords();
-            } else {
-                JOptionPane.showMessageDialog(this, "Update failed!");
-            }
-        } catch (SQLException ex) {
-            JOptionPane.showMessageDialog(this, "Error updating details: " + ex.getMessage());
-        }
-    }
-
-    // For testing
-    public static void main(String[] args) {
-        SwingUtilities.invokeLater(() -> new MyDetails());
     }
 }
